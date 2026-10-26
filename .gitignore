@@ -1,0 +1,114 @@
+# ---- keepIT ----
+
+# Common data folder (App__DataRoot): SQLite dev DB, uploaded media, data-protection keys.
+# Named App_Data (not "data") so it never collides with the C# Data/ source folder on
+# case-insensitive filesystems. Never commit user data.
+App_Data/
+**/App_Data/
+*.db
+*.db-shm
+*.db-wal
+
+# User-uploaded media (note images) lives inside the data folder above —
+# App_Data/users/<userId>/notes/<noteId>/ — so it is already ignored by those rules.
+# This guard is anchored to the repo root on purpose: a global `**/media/` also swallowed
+# *source* directories named media/ (e.g. web/src/features/notes/media/), which silently
+# dropped an entire feature folder from commits.
+/media/
+
+# Blender's save backups next to the icon source (docs/brand/keepit-icon.blend).
+*.blend1
+
+# ---- .NET / ASP.NET Core ----
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+[Bb]in/
+[Oo]bj/
+*.user
+*.userosscache
+*.suo
+*.cache
+
+# Build / publish output
+[Pp]ublish/
+artifacts/
+
+# Local app secrets & environment
+appsettings.*.local.json
+*.env
+.env
+.env.*
+!.env.example
+secrets.json
+# Six Labors license key for ImageSharp's build. Six Labors forbids publishing it: CI reads it from
+# a repository secret (ARCHITECTURE.md → Processing). The first line is where it lives on each
+# machine; the second catches a copy anywhere else.
+keepIT/keepITCore/sixlabors.lic
+sixlabors.lic
+
+# ---- Visual Studio / Rider / VS Code ----
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# ---- Node / React frontend (web/) ----
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- Android (app/) ----
+# Built packages, wherever a copy lands (Studio's signed-build output, a copy in the repo root).
+# Release APKs ship as GitHub Release assets, never as commits. The rest of the Android rules
+# live in app/.gitignore.
+*.apk
+*.aab
+*.apks
+
+# Release signing: the keystore and the file holding its passwords, anywhere in the tree. The
+# release key lives in danger/ locally (and in CI secrets); none of it is ever committed.
+# app/.gitignore repeats these for app/, but only this file covers the rest of the repo.
+/danger/
+*.jks
+*.keystore
+keystore.properties
+
+# ---- OS ----
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# ---- Docker ----
+# (compose env overrides, if any)
+docker-compose.override.yml
+
+# ---- Local-only docs ----
+# Release runbook kept out of the public repo (has infra/signing specifics).
+RELEASING.md
+
+# Superpowers brainstorming companion (local mockups)
+.superpowers/
+
+# Videos are made, never committed: the promo video's renders and screen recordings
+# (docs/promo/) are rebuilt from its scripts, and GitHub is no place for them.
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.m4v
+# ...except the ones published (the README's, and the portrait one on YouTube and F-Droid),
+# copied here from docs/promo/out/ by hand: see docs/promo/README.md.
+!docs/video/*.mp4

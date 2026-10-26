@@ -1,0 +1,1278 @@
+package org.hyperstarit.keepitapp.ui.notes
+
+import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.hyperstarit.keepitapp.AppContainer
+import org.hyperstarit.keepitapp.ui.markdown.MarkdownText
+import org.hyperstarit.keepitapp.ui.markdown.MarkdownVisualTransformation
+import org.hyperstarit.keepitapp.ui.markdown.applyMarkdown
+import org.hyperstarit.keepitapp.ui.markdown.continueListOnEnter
+import org.hyperstarit.keepitapp.data.ChecklistItemDto
+import org.hyperstarit.keepitapp.data.CreateNoteDto
+import org.hyperstarit.keepitapp.data.NoteDto
+import org.hyperstarit.keepitapp.data.NoteLimits
+import org.hyperstarit.keepitapp.data.checklistFromText
+import org.hyperstarit.keepitapp.data.splitPastedRow
+import org.hyperstarit.keepitapp.data.suggestFromChecked
+import org.hyperstarit.keepitapp.data.textFromChecklist
+import org.hyperstarit.keepitapp.data.NoteStateDto
+import org.hyperstarit.keepitapp.data.AudioRecorder
+import org.hyperstarit.keepitapp.data.MediaKinds
+import org.hyperstarit.keepitapp.data.NoteTypes
+import org.hyperstarit.keepitapp.data.UpdateNoteDto
+import org.hyperstarit.keepitapp.data.offline.changedFields
+import org.hyperstarit.keepitapp.ui.theme.KeepItColors
+import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
+import org.hyperstarit.keepitapp.ui.theme.noteSwatch
+
+/**
+ * A checklist row being edited. `id` is kept so the server reconciles instead of recreating;
+ * `localId` is a stable client key (for focus targeting) since new rows have no server id yet.
+ *
+ * The text is held with its caret ([value]), not as a bare String, so that a row made by a paste
+ * can say where the caret goes: behind what was pasted, [caret], rather than at the row's start.
+ *
+ * [addedHere] marks a row this editor made (Add item, Enter, a paste): only such a row is offered
+ * a ticked one while it is typed (see [suggestFromChecked]), never one being edited. Taking the
+ * offer makes the row that ticked row, [id] included, so it is no longer new — the rows the web
+ * picks out by their missing id.
+ */
+private class EditableItem(
+    id: String?,
+    text: String,
+    isChecked: Boolean,
+    caret: Int = text.length,
+    addedHere: Boolean = false,
+) {
+    var id = id
+    var addedHere = addedHere
+    val localId = nextLocalId++
+    val focusRequester = FocusRequester()
+    var value by mutableStateOf(TextFieldValue(text, TextRange(caret)))
+    val text: String get() = value.text
+    var isChecked by mutableStateOf(isChecked)
+
+    companion object {
+        private var nextLocalId = 0L
+    }
+}
+
+/**
+ * Display order for the editor's rows: **unchecked first, checked at the bottom**, each group
+ * keeping its stored order. The receiver stays in *home* order — it changes only when rows are
+ * added, removed or reordered, never when a box is ticked — so checking a row sinks it and
+ * unchecking puts it back in exactly the slot it came from. `buildChecklist` persists that home
+ * order and the sort is stable, so it survives a round-trip through the server.
+ *
+ * Each row is paired with its index in the home list, because that (not the display position) is
+ * what every edit addresses. The read-only surfaces apply the same rule to DTOs — see
+ * `List<ChecklistItemDto>.inDisplayOrder()` in `data/Checklist.kt` — as does the web editor.
+ */
+private fun List<EditableItem>.displayRows(): List<IndexedValue<EditableItem>> =
+    withIndex().sortedBy { it.value.isChecked }
+
+/**
+ * Full-note editor, the phone twin of the web NoteEditorModal: title, body or checklist. Tools that
+ * add to the note float at the bottom ([EditorToolbar]); actions on the note — reminder, share, pin,
+ * archive, trash — are in the top bar. Saves on leaving (back button or the top-left arrow) rather
+ * than with an explicit save; viewers see content read-only but may still file the note into their
+ * own lists (list membership is per-user).
+ *
+ * With a null [noteId] it's the composer — the widget's "+" lands here, as does text shared in from
+ * another app (via [initialTitle] / [initialBody], ignored when editing an existing note).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(
+    container: AppContainer,
+    noteId: String?,
+    onDone: () -> Unit,
+    initialTitle: String? = null,
+    initialBody: String? = null,
+) {
+    val repo = container.notesRepo
+    val scope = rememberCoroutineScope()
+    val lists by repo.lists.collectAsState()
+    // Standalone: no sharing, and queued images are the note's images rather than uploads.
+    val standalone by container.appMode.standalone.collectAsState()
+
+    // Existing note: prefer the grid cache, fall back to a direct fetch (widget deep link).
+    var loaded by remember { mutableStateOf(noteId == null) }
+    var note by remember { mutableStateOf<NoteDto?>(null) }
+
+    var type by remember { mutableStateOf(NoteTypes.TEXT) }
+    // Shared-in text seeds the composer; ignored for an existing note (its content loads below).
+    var title by remember {
+        mutableStateOf(if (noteId == null) NoteLimits.cut(initialTitle.orEmpty(), NoteLimits.TITLE) else "")
+    }
+    // TextFieldValue (not String) so the Markdown toolbar can rewrite the current selection.
+    var body by remember {
+        val seed = if (noteId == null) NoteLimits.cut(initialBody.orEmpty(), NoteLimits.BODY) else ""
+        mutableStateOf(TextFieldValue(text = seed, selection = TextRange(seed.length)))
+    }
+    // Shared-in text longer than a note holds was cut above; say so once the screen is up.
+    val sharedTextCut = noteId == null &&
+        (initialTitle.orEmpty().length > NoteLimits.TITLE || initialBody.orEmpty().length > NoteLimits.BODY)
+    var color by remember { mutableStateOf<String?>(null) }
+    val items = remember { mutableStateListOf<EditableItem>() }
+    var listIds by remember { mutableStateOf(setOf<String>()) }
+    var showColorSheet by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
+    var showReminder by remember { mutableStateOf(false) }
+    var showShare by remember { mutableStateOf(false) }
+    // The row whose text field should grab focus next (a just-added checklist item).
+    var focusTargetLocalId by remember { mutableStateOf<Long?>(null) }
+    // The new row being typed into: the one row a ticked one is offered for. Typing sets it, not
+    // focus, so the offer comes and goes with the typing; leaving the row, or anything that moves
+    // rows about, clears it.
+    var typingLocalId by remember { mutableStateOf<Long?>(null) }
+    // The ticked rows fold away under a header that counts them ([TickedHeader]), so the list
+    // shows what is still to do. Folded each time a note opens.
+    var tickedOpen by remember { mutableStateOf(false) }
+
+    // The content as it was loaded, or as it was last saved; see [persist]. List membership isn't in
+    // it: that is the caller's own, compared and saved on its own.
+    fun contentSignature() = editSignatureOf(type, title, body.text, color, emptySet(), items)
+    var persistedContent by remember { mutableStateOf<String?>(null) }
+    // The same content as it would be sent: what the next save compares against to name the fields
+    // it changes. Never the note as cached now — a sync while the editor is open brings in other
+    // people's changes, and comparing against those would send this editor's stale copy back.
+    var savedContent by remember { mutableStateOf<UpdateNoteDto?>(null) }
+
+    // ---- images ----
+    val context = LocalContext.current
+    // Live view of this note, so an attachment that lands (or replays from the outbox) shows up
+    // without reopening the editor.
+    val allNotes by repo.allNotes.collectAsState()
+    // Images picked but not yet attached, so a photo-only note still counts as having content and
+    // gets created rather than discarded as empty.
+    var attachIntent by remember { mutableStateOf(0) }
+    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+
+    // Why an image didn't make it: unreadable here, or turned down by the server on upload (too
+    // large, HEIC). The notes grid reports sync failures too, but it isn't composed while the editor
+    // is open, so a refused image used to show as uploading and then just vanish, reason unsaid.
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        container.syncEngine.syncErrors.collect { snackbarHostState.showSnackbar(it) }
+    }
+    LaunchedEffect(Unit) {
+        if (sharedTextCut) {
+            snackbarHostState.showSnackbar("The shared text was longer than a note can hold, so its end was left out.")
+        }
+    }
+
+    LaunchedEffect(noteId) {
+        if (noteId == null) return@LaunchedEffect
+        val n = repo.noteById(noteId) ?: repo.fetchNote(noteId)
+        if (n == null) {
+            onDone()
+            return@LaunchedEffect
+        }
+        note = n
+        type = n.type
+        title = n.title ?: ""
+        body = TextFieldValue(n.body ?: "")
+        color = n.color
+        items.clear()
+        n.checklistItems.sortedBy { it.order }.forEach { items.add(EditableItem(it.id, it.text, it.isChecked)) }
+        listIds = n.listIds.toSet()
+        persistedContent = contentSignature()
+        savedContent = n.asSaved()
+        loaded = true
+    }
+
+    // This note as the cache has it right now, looked up through the id alias rather than by
+    // `note.id`: a note born in this editor keeps its temp id in `note` for the whole session, while
+    // its first sync moves the cached copy over to the server's id. Matching the ids directly lost it
+    // there and fell back to the snapshot taken at creation — which has no images — so a photo
+    // attached to a new note vanished the moment it finished uploading.
+    val live = note?.let { n -> allNotes.find { it.id == repo.resolve(n.id) } ?: n }
+
+    // Attachments still in the outbox, looked up by the resolved id for the same reason as `live`.
+    val pendingByNote by repo.pendingMediaByNote.collectAsState()
+    val pending = note?.let { n -> pendingByNote[repo.resolve(n.id)] }.orEmpty()
+
+    val canEdit = note?.canEdit ?: true
+    val swatch = noteSwatch(color)
+
+    // Queued images count: the server enforces the limit on upload, and in standalone mode they are
+    // all the images there are.
+    val atImageLimit = (live?.media?.count { !it.isAudio } ?: 0) +
+        pending.count { !it.isAudio } >= MAX_IMAGES_PER_NOTE
+
+    fun addItemAfter(index: Int) {
+        if (items.size >= NoteLimits.CHECKLIST_ITEMS) return
+        val newItem = EditableItem(null, "", false, addedHere = true)
+        items.add((index + 1).coerceAtMost(items.size), newItem)
+        focusTargetLocalId = newItem.localId
+        typingLocalId = null
+    }
+
+    fun removeItem(index: Int) {
+        items.removeAt(index)
+        typingLocalId = null
+    }
+
+    // The new row [typed] takes the ticked row [offered]: it becomes that row, unticked, in the new
+    // row's place (where the user is typing), and the ticked one is gone. The id comes along, so the
+    // server sees the item come back rather than a new one; the field stays the same, so the caret
+    // and the keyboard stay where they are.
+    fun takeOffer(typed: EditableItem, offered: EditableItem) {
+        typed.id = offered.id
+        typed.value = TextFieldValue(offered.text, TextRange(offered.text.length))
+        typed.addedHere = false
+        items.remove(offered)
+        typingLocalId = null
+    }
+
+    // Text with line breaks arrived in the row at [index]: a paste, since the keyboard's Enter is
+    // the "next" action and never types one. Each line becomes a row (see [splitPastedRow]), where
+    // the one-line field would otherwise keep them all, and the caret ends up behind the paste.
+    fun pasteRows(index: Int, pasted: TextFieldValue) {
+        val end = pasted.selection.max.coerceIn(0, pasted.text.length)
+        val split = splitPastedRow(
+            head = pasted.text.substring(0, end),
+            tail = pasted.text.substring(end),
+            room = (NoteLimits.CHECKLIST_ITEMS - items.size).coerceAtLeast(0),
+        )
+        val added = split.rows.drop(1).map { EditableItem(null, it, false, addedHere = true) }
+        val last = added.lastOrNull() ?: items[index]
+        items[index].value = TextFieldValue(split.rows.first(), TextRange(split.rows.first().length))
+        last.value = TextFieldValue(last.text, TextRange(split.caret))
+        items.addAll(index + 1, added)
+        if (added.isNotEmpty()) focusTargetLocalId = last.localId
+        typingLocalId = null
+    }
+
+    // The Text ↔ Checklist switch converts the note: each line of the text an item, each item a
+    // line of the text ([checklistFromText], [textFromChecklist]). The side it leaves is emptied,
+    // so a note holds one text whichever way it is shown, and nothing hides behind the switch.
+    fun switchToChecklist() {
+        val converted = checklistFromText(body.text)
+        if (converted == null) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    "Too long for a checklist: it holds ${NoteLimits.CHECKLIST_ITEMS} items " +
+                        "of up to ${NoteLimits.CHECKLIST_ITEM_TEXT} characters.",
+                )
+            }
+            return
+        }
+        items.clear()
+        converted.forEach { items.add(EditableItem(null, it.text, it.isChecked)) }
+        if (items.isEmpty()) {
+            val first = EditableItem(null, "", false, addedHere = true)
+            items.add(first)
+            focusTargetLocalId = first.localId
+        }
+        typingLocalId = null
+        body = TextFieldValue("")
+        type = NoteTypes.CHECKLIST
+    }
+
+    fun switchToText() {
+        val text = textFromChecklist(items.map { it.text })
+        items.clear()
+        typingLocalId = null
+        body = TextFieldValue(text, TextRange(text.length))
+        type = NoteTypes.TEXT
+    }
+
+    fun buildChecklist(): List<ChecklistItemDto> = items
+        .filter { it.text.isNotBlank() }
+        .mapIndexed { index, item ->
+            ChecklistItemDto(id = item.id, text = item.text.trim(), isChecked = item.isChecked, order = index)
+        }
+
+    // One serialized save path. Persisting is local + instant (offline outbox), so it's cheap to run
+    // often — on every edit (debounced) and whenever the app is backgrounded, not only on close.
+    // Saving only on close was the bug: a screen lock mid-edit backgrounds us without closing, and if
+    // the process is later reclaimed the in-progress checkbox/text edits (held only in UI state) were
+    // lost. The first save of a new note creates it and captures the result, so subsequent saves
+    // update that note instead of creating duplicates; the mutex keeps overlapping saves from racing.
+    val saveMutex = remember { Mutex() }
+
+    // Both sides are compared and saved, whatever `type` is. The Text ↔ Checklist switch converts
+    // one into the other and empties the side it leaves ([switchToChecklist], [switchToText]), so a
+    // switched note sends both: the content in its new form, and the old form cleared, which leaves
+    // nothing hidden behind the switch on the server either.
+    suspend fun persist() = saveMutex.withLock {
+        val current = note
+        if (current == null) {
+            val checklist = buildChecklist()
+            // A note that will hold nothing but photos still has content worth saving.
+            val hasContent =
+                title.isNotBlank() || body.text.isNotBlank() || checklist.isNotEmpty() || attachIntent > 0
+            if (!hasContent) return@withLock
+            note = repo.create(
+                CreateNoteDto(
+                    type = type,
+                    title = title.trim().ifBlank { null },
+                    body = body.text.trim().ifBlank { null },
+                    color = color,
+                    checklistItems = checklist.ifEmpty { null },
+                    listIds = listIds.toList().ifEmpty { null },
+                ),
+            )
+            persistedContent = contentSignature()
+            savedContent = UpdateNoteDto(
+                type = type,
+                title = title.trim().ifBlank { null },
+                body = body.text.trim().ifBlank { null },
+                color = color,
+                checklistItems = checklist,
+            )
+        } else {
+            // Only content that differs from what was loaded or last saved goes out, as on the web.
+            // Closing the editor, backgrounding the app and attaching an image all come through here,
+            // and an unconditional update marked a note edited for having merely been opened: it
+            // jumped to the top of every list and was pushed to every collaborator. Worse, the editor
+            // loads a note once, so on a shared note it sent back a stale copy that overwrote whatever
+            // a collaborator had changed in the meantime.
+            val content = contentSignature()
+            if (current.canEdit && content != persistedContent) {
+                val dto = UpdateNoteDto(
+                    type = type,
+                    title = title.trim().ifBlank { null },
+                    body = body.text.trim().ifBlank { null },
+                    color = color,
+                    checklistItems = buildChecklist(),
+                )
+                repo.update(current.id, dto, fields = savedContent?.let { changedFields(it, dto) })
+                persistedContent = content
+                savedContent = dto
+            }
+            if (listIds != current.listIds.toSet()) {
+                repo.setLists(current.id, listIds.toList())
+                note = repo.noteById(current.id) ?: current
+            }
+        }
+    }
+
+    fun saveAndClose() {
+        scope.launch {
+            persist()
+            onDone()
+        }
+    }
+
+    /**
+     * Attaches picked images, creating the note first when this is the composer — an attachment
+     * needs a note id, and the id only exists once the note is saved.
+     */
+    fun attachImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            attachIntent += uris.size
+            persist()
+            val id = note?.id
+            if (id == null) {
+                attachIntent = 0
+                return@launch
+            }
+            val unreadable = uris.count { !repo.attachMedia(context, id, it) }
+            attachIntent = 0
+            if (unreadable > 0) {
+                snackbarHostState.showSnackbar(
+                    if (unreadable == 1) "Couldn't read that image." else "Couldn't read $unreadable images.",
+                )
+            }
+        }
+    }
+
+    /**
+     * Records a voice note, then attaches it exactly as a picked image is attached.
+     *
+     * Everything past the recorder is shared with images: the same staging copy, the same outbox
+     * op, the same upload. A recording made with no signal, or in standalone mode, therefore
+     * survives and syncs for free - which is why recording needed no new offline machinery.
+     */
+    val recorder = remember { AudioRecorder(context) }
+    var recordingSince by remember { mutableStateOf<Long?>(null) }
+    var recordingElapsed by remember { mutableIntStateOf(0) }
+
+    // A timer while recording: the one thing that tells the user the microphone is actually live.
+    LaunchedEffect(recordingSince) {
+        val startedAt = recordingSince ?: return@LaunchedEffect
+        while (true) {
+            recordingElapsed = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
+            delay(250)
+        }
+    }
+
+    fun attachRecording(file: java.io.File) {
+        scope.launch {
+            attachIntent += 1
+            persist()
+            val id = note?.id
+            if (id == null) {
+                attachIntent = 0
+                file.delete()
+                return@launch
+            }
+            val ok = repo.attachMedia(context, id, Uri.fromFile(file), MediaKinds.AUDIO)
+            attachIntent = 0
+            // The staged copy is the one that matters from here; this was only the scratch file.
+            file.delete()
+            if (!ok) snackbarHostState.showSnackbar("Couldn't save that recording.")
+        }
+    }
+
+    fun stopRecording(keep: Boolean) {
+        recordingSince = null
+        recordingElapsed = 0
+        val file = if (keep) recorder.stop() else null.also { recorder.cancel() }
+        if (keep && file == null) {
+            scope.launch { snackbarHostState.showSnackbar("That recording was too short.") }
+            return
+        }
+        file?.let(::attachRecording)
+    }
+
+    fun beginRecording() {
+        if (recorder.start(onLimitReached = { stopRecording(keep = true) }) != null) {
+            recordingSince = System.currentTimeMillis()
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("Couldn't start recording.") }
+        }
+    }
+
+    val askForMic = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            beginRecording()
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Voice notes need access to the microphone.")
+            }
+        }
+    }
+
+    fun toggleRecording() {
+        if (recordingSince != null) {
+            stopRecording(keep = true)
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) beginRecording() else askForMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // Leaving the editor mid-recording must not leave the microphone open.
+    DisposableEffect(Unit) {
+        onDispose { recorder.cancel() }
+    }
+
+    // The system photo picker needs no runtime permission at all.
+    val pickImages = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_IMAGES_PER_NOTE),
+    ) { uris -> attachImages(uris) }
+
+    // Camera capture writes into our own cache dir and is handed out via FileProvider. We
+    // deliberately do NOT declare the CAMERA permission: ACTION_IMAGE_CAPTURE doesn't need it, and
+    // declaring it would force a permission prompt for nothing.
+    var captureUri by remember { mutableStateOf<Uri?>(null) }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) captureUri?.let { attachImages(listOf(it)) }
+        captureUri = null
+    }
+
+    fun launchCamera() {
+        val file = File(context.cacheDir, "capture-${UUID.randomUUID()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        captureUri = uri
+        takePhoto.launch(uri)
+    }
+
+    BackHandler { saveAndClose() }
+
+    // Autosave: debounce edits so typing and checkbox toggles reach the outbox within a moment,
+    // instead of living only in volatile UI state until the editor closes.
+    val editSignature = editSignatureOf(type, title, body.text, color, listIds, items)
+    var savedSignature by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(loaded) {
+        // Baseline the loaded content so merely opening a note doesn't enqueue a redundant save.
+        if (loaded && savedSignature == null) savedSignature = editSignature
+    }
+    LaunchedEffect(editSignature) {
+        if (!loaded || savedSignature == null || editSignature == savedSignature) return@LaunchedEffect
+        delay(600)
+        persist()
+        savedSignature = editSignature
+    }
+
+    // A screen lock or app switch backgrounds us (ON_STOP) without going through close — flush
+    // immediately so in-progress edits survive even if the process is reclaimed while away.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) scope.launch { persist() }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var menuOpen by remember { mutableStateOf(false) }
+    val palette = LocalKeepItPalette.current
+    val markdownStyling = remember(palette) { MarkdownVisualTransformation(palette) }
+
+    Scaffold(
+        containerColor = swatch.bg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = swatch.bg,
+                    titleContentColor = KeepItColors.Text,
+                ),
+                navigationIcon = {
+                    IconButton(onClick = ::saveAndClose) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Save and close",
+                            tint = KeepItColors.TextMuted,
+                        )
+                    }
+                },
+                title = {},
+                actions = {
+                    val current = note
+                    if (current != null) {
+                        // Reminders are per-user (read access suffices) — existing notes only,
+                        // since a reminder needs a note id to attach to.
+                        if (!current.isTrashed) {
+                            IconButton(onClick = { showReminder = true }) {
+                                Icon(
+                                    Icons.Filled.Alarm,
+                                    contentDescription = "Remind me",
+                                    tint = if (current.remindAtUtc != null) KeepItColors.AccentInk else KeepItColors.TextMuted,
+                                )
+                            }
+                            // Share management — owners invite/revoke, collaborators see & leave.
+                            // Sharing is between accounts on a server, so standalone has none.
+                            if (!standalone) {
+                                IconButton(onClick = { showShare = true }) {
+                                    Icon(
+                                        Icons.Filled.PersonAdd,
+                                        contentDescription = "Share note",
+                                        tint = if (current.isShared) KeepItColors.AccentInk else KeepItColors.TextMuted,
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = {
+                            scope.launch { repo.setState(current.id, NoteStateDto(isPinned = !current.isPinned)) }
+                            note = current.copy(isPinned = !current.isPinned)
+                        }) {
+                            Icon(
+                                imageVector = if (current.isPinned) Icons.Filled.Star else Icons.Outlined.Star,
+                                contentDescription = if (current.isPinned) "Unpin" else "Pin",
+                                tint = if (current.isPinned) KeepItColors.AccentInk else KeepItColors.TextMuted,
+                            )
+                        }
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = KeepItColors.TextMuted)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (current.isArchived) "Unarchive" else "Archive") },
+                                onClick = {
+                                    menuOpen = false
+                                    scope.launch {
+                                        repo.setState(current.id, NoteStateDto(isArchived = !current.isArchived))
+                                        onDone()
+                                    }
+                                },
+                            )
+                            // Trash is per-user state, so viewers may trash (and restore) too.
+                            // It lives here rather than among the tools, a slip away from the camera.
+                            DropdownMenuItem(
+                                text = { Text(if (current.isTrashed) "Restore" else "Move to trash") },
+                                onClick = {
+                                    menuOpen = false
+                                    scope.launch {
+                                        repo.setState(current.id, NoteStateDto(isTrashed = !current.isTrashed))
+                                        onDone()
+                                    }
+                                },
+                            )
+                            if (current.isOwner && current.isTrashed) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete forever") },
+                                    onClick = {
+                                        menuOpen = false
+                                        scope.launch {
+                                            repo.delete(current.id)
+                                            onDone()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            // Editors only: every tool here adds to the note. Viewers reach the rest from the top bar.
+            if (canEdit) {
+                EditorToolbar(
+                    canFormat = type == NoteTypes.TEXT,
+                    isChecklist = type == NoteTypes.CHECKLIST,
+                    canAddItem = items.size < NoteLimits.CHECKLIST_ITEMS,
+                    hasColor = color != null,
+                    recording = recordingSince != null,
+                    onAdd = { showAddSheet = true },
+                    // Where the list's own "Add item" puts it: last of the unticked rows.
+                    onAddItem = { addItemAfter(items.lastIndex) },
+                    onColor = { showColorSheet = true },
+                    onToggleChecklist = {
+                        if (type == NoteTypes.TEXT) switchToChecklist() else switchToText()
+                    },
+                    onToggleRecording = ::toggleRecording,
+                    // Each button rewrites the body's current selection.
+                    onFormat = { action -> body = applyMarkdown(body, action) },
+                )
+            }
+        },
+    ) { padding ->
+        if (!loaded) {
+            Box(modifier = Modifier.padding(padding).fillMaxSize())
+            return@Scaffold
+        }
+
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
+            note?.let { n ->
+                if (!n.isOwner) {
+                    Text(
+                        text = if (n.canEdit) "Shared with you — you can edit" else "Shared with you — view only",
+                        color = KeepItColors.TextFaint,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+                if (n.remindAtUtc != null) {
+                    ReminderChip(
+                        note = n,
+                        onClick = { showReminder = true },
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            }
+
+            if (recordingSince != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Text(
+                        text = "Recording  ${formatDuration(recordingElapsed * 1000)}",
+                        color = KeepItColors.Text,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 8.dp),
+                    )
+                    TextButton(onClick = { stopRecording(keep = false) }) {
+                        Text("Discard", color = KeepItColors.TextMuted)
+                    }
+                    TextButton(onClick = { stopRecording(keep = true) }) {
+                        Text("Stop")
+                    }
+                }
+            }
+
+            live?.let { n ->
+                MediaRow(
+                    cache = repo.mediaCache,
+                    noteId = n.id,
+                    media = n.media,
+                    pending = pending,
+                    canEdit = canEdit,
+                    onRemove = { mediaId -> scope.launch { repo.removeMedia(n.id, mediaId) } },
+                    onOpen = { index -> viewerIndex = index },
+                    modifier = Modifier.padding(bottom = 4.dp),
+                    keptOnDevice = standalone,
+                    onRemovePending = { op -> scope.launch { repo.removePendingMedia(op) } },
+                )
+
+                viewerIndex?.let { index ->
+                    // Same order as the row: stored images first, then (standalone) the device's own.
+                    // Matches the strip's own order and filtering, so the index the row hands
+                    // over lands on the picture the user actually tapped.
+                    val images = n.media.filter { !it.isAudio }.map { ViewerImage.Stored(it) } +
+                        if (standalone) {
+                            pending.filter { !it.isAudio }.map { ViewerImage.OnDevice(it) }
+                        } else {
+                            emptyList()
+                        }
+                    MediaViewer(
+                        cache = repo.mediaCache,
+                        noteId = n.id,
+                        images = images,
+                        startIndex = index,
+                        onClose = { viewerIndex = null },
+                        onSave = { image ->
+                            when (image) {
+                                is ViewerImage.Stored -> repo.saveMediaToGallery(n.id, image.media.id)
+                                is ViewerImage.OnDevice -> repo.savePendingMediaToGallery(image.attachment)
+                            }
+                        },
+                    )
+                }
+            }
+
+            TextField(
+                value = title,
+                onValueChange = { title = NoteLimits.cut(it, NoteLimits.TITLE) },
+                placeholder = { Text("Title", color = KeepItColors.TextFaint) },
+                supportingText = limitNotice(title.length >= NoteLimits.TITLE, "A title holds up to 1,000 characters."),
+                readOnly = !canEdit,
+                colors = transparentFieldColors(),
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = KeepItColors.Text,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (type == NoteTypes.CHECKLIST) {
+                // "Add item" sits between the unchecked rows and the checked ones, as on the web:
+                // a new row lands at the end of the unchecked block, so the button goes right
+                // under it, not below every ticked item.
+                val addItem: @Composable () -> Unit = {
+                    if (canEdit && items.size >= NoteLimits.CHECKLIST_ITEMS) {
+                        Text(
+                            "A checklist holds up to 500 items.",
+                            color = KeepItColors.TextMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    } else if (canEdit) {
+                        // The width of the note and the height of a row, on a wash of its own, laid
+                        // out like the rows it adds to: "+" where their checkbox is, the words where
+                        // their text starts. A small grey text button was easy to miss between two
+                        // rows, and grey is what the ticked rows' header below it is.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KeepItColors.OverlayLift)
+                                .clickable(role = Role.Button) { addItemAfter(items.lastIndex) },
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+                                Icon(
+                                    Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = KeepItColors.Text,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            Text(
+                                "Add item",
+                                color = KeepItColors.Text,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 16.dp),
+                            )
+                        }
+                    }
+                }
+                // Rendered in display order; `index` is the row's index in `items` (home order),
+                // which every edit below addresses.
+                val rows = items.displayRows()
+                val addAt = rows.indexOfFirst { it.value.isChecked }.let { if (it == -1) rows.size else it }
+                // The ticked row offered for the new one being typed, if any (see [suggestFromChecked]).
+                val typingIndex = items.indexOfFirst { it.localId == typingLocalId }
+                val offered = typingIndex.takeIf { it >= 0 && items[it].addedHere }
+                    ?.let { typed ->
+                        suggestFromChecked(
+                            items.map { ChecklistItemDto(text = it.text, isChecked = it.isChecked) },
+                            typed,
+                        )
+                    }
+                    ?.let { items[it] }
+                rows.forEachIndexed { position, (index, item) ->
+                    if (position == addAt) {
+                        key("add-item") { addItem() }
+                        key("ticked-header") {
+                            TickedHeader(count = rows.size - addAt, open = tickedOpen) { tickedOpen = !tickedOpen }
+                        }
+                    }
+                    // Keyed by the row's stable local id so a row that moves (ticking sinks it to
+                    // the bottom) carries its composable state — and its focus — along with it.
+                    key(item.localId) {
+                        // Focus a freshly added row once it's composed (Enter / Add item).
+                        LaunchedEffect(Unit) {
+                            if (item.localId == focusTargetLocalId) {
+                                runCatching { item.focusRequester.requestFocus() }
+                                focusTargetLocalId = null
+                            }
+                        }
+                        // A ticked row shows only while the ticked rows are open. Shown or not, it
+                        // stays in its key, so a row that is ticked or unticked still carries its
+                        // state along.
+                        AnimatedVisibility(
+                            visible = !item.isChecked || tickedOpen,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Column {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Checkbox(
+                                        checked = item.isChecked,
+                                        onCheckedChange = { if (canEdit) item.isChecked = it },
+                                        enabled = canEdit,
+                                        // The box sits on the note's colour, where BorderStrong
+                                        // is at most 1.7:1: BorderControl is the outline that
+                                        // shows on all of them. A viewer's boxes are disabled
+                                        // and drawn the same, as the web draws them: Material's
+                                        // faded default is under 3:1 on most note colours.
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = KeepItColors.Accent,
+                                            checkmarkColor = Color.Black,
+                                            uncheckedColor = KeepItColors.BorderControl,
+                                            disabledCheckedColor = KeepItColors.Accent,
+                                            disabledUncheckedColor = KeepItColors.BorderControl,
+                                        ),
+                                    )
+                                    TextField(
+                                        value = item.value,
+                                        onValueChange = {
+                                            if (it.text.any { c -> c == '\n' || c == '\r' }) {
+                                                pasteRows(index, it)
+                                            } else {
+                                                // A moved caret is no typing: only a changed
+                                                // text offers.
+                                                if (it.text != item.text) typingLocalId = item.localId
+                                                item.value = it.capped(NoteLimits.CHECKLIST_ITEM_TEXT)
+                                            }
+                                        },
+                                        placeholder = { Text("List item", color = KeepItColors.TextFaint) },
+                                        readOnly = !canEdit,
+                                        singleLine = true,
+                                        colors = transparentFieldColors(),
+                                        textStyle = androidx.compose.ui.text.TextStyle(
+                                            fontSize = 14.sp,
+                                            color = if (item.isChecked) KeepItColors.TextFaint else KeepItColors.Text,
+                                        ),
+                                        // Enter adds a new item right below and moves the cursor
+                                        // there.
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                        keyboardActions = KeyboardActions(onNext = { addItemAfter(index) }),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .focusRequester(item.focusRequester)
+                                            .onFocusChanged {
+                                                if (!it.isFocused && typingLocalId == item.localId) typingLocalId = null
+                                            },
+                                    )
+                                    if (canEdit) {
+                                        IconButton(onClick = { removeItem(index) }) {
+                                            Icon(
+                                                Icons.Filled.Clear,
+                                                contentDescription = "Remove item",
+                                                tint = KeepItColors.TextFaint,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (offered != null && index == typingIndex) {
+                                    TickedOffer(offered.text, onTake = { takeOffer(item, offered) })
+                                }
+                            }
+                        }
+                    }
+                }
+                if (addAt == rows.size) key("add-item") { addItem() }
+            } else if (!canEdit) {
+                // Viewers get the rendered note, not raw Markdown in a disabled field.
+                MarkdownText(
+                    source = body.text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            } else {
+                TextField(
+                    value = body,
+                    // Enter inside a list starts the next item (or ends the list on an empty one).
+                    onValueChange = { body = continueListOnEnter(body, it).capped(NoteLimits.BODY) },
+                    // The raw Markdown, styled in place: what is being written reads as it will look.
+                    visualTransformation = markdownStyling,
+                    placeholder = { Text("Take a note…", color = KeepItColors.TextFaint) },
+                    supportingText = limitNotice(body.text.length >= NoteLimits.BODY, "A note holds up to 100,000 characters."),
+                    colors = transparentFieldColors(),
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        color = KeepItColors.Text,
+                    ),
+                    minLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(modifier = Modifier.size(16.dp))
+
+            if (lists.isNotEmpty()) {
+                Text(
+                    text = "LISTS",
+                    color = KeepItColors.TextFaint,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(lists, key = { it.id }) { list ->
+                        val selected = list.id in listIds
+                        FilterChip(
+                            selected = selected,
+                            onClick = { listIds = if (selected) listIds - list.id else listIds + list.id },
+                            label = { Text(list.name) },
+                            leadingIcon = list.icon?.let { icon -> { Text(icon) } },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.size(48.dp))
+        }
+    }
+
+    // Share sheet — server-backed, independent of save-on-close.
+    note?.let { current ->
+        if (showShare) {
+            ShareSheet(
+                container = container,
+                note = current,
+                onDismiss = { showShare = false },
+                onLeft = {
+                    showShare = false
+                    onDone()
+                },
+            )
+        }
+    }
+
+    // Reminder picker — applies immediately (per-user state, independent of save-on-close).
+    note?.let { current ->
+        if (showReminder) {
+            ReminderDialog(
+                note = current,
+                onSave = { dto ->
+                    scope.launch {
+                        repo.setReminder(current.id, dto)
+                        note = repo.noteById(current.id) ?: current
+                    }
+                },
+                onClear = {
+                    scope.launch {
+                        repo.clearReminder(current.id)
+                        note = repo.noteById(current.id) ?: current
+                    }
+                },
+                onDismiss = { showReminder = false },
+            )
+        }
+    }
+
+    if (canEdit && showAddSheet) {
+        AddToNoteSheet(
+            imagesAtLimit = atImageLimit,
+            recording = recordingSince != null,
+            onDismiss = { showAddSheet = false },
+            onTakePhoto = ::launchCamera,
+            onPickImages = {
+                pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onToggleRecording = ::toggleRecording,
+        )
+    }
+
+    if (canEdit && showColorSheet) {
+        NoteColorSheet(
+            selected = color,
+            onPick = { color = it },
+            onDismiss = { showColorSheet = false },
+        )
+    }
+}
+
+/**
+ * The header the ticked rows fold away under, as in Google Keep: a chevron and how many there are,
+ * aligned like the rows (the chevron where their checkbox is). A tap opens or closes them; TalkBack
+ * reads the count with "expanded" or "collapsed".
+ */
+@Composable
+private fun TickedHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val turn by animateFloatAsState(if (open) 0f else -90f, label = "ticked chevron")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+            Icon(
+                Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = KeepItColors.TextMuted,
+                modifier = Modifier.size(24.dp).rotate(turn),
+            )
+        }
+        Text(
+            text = if (count == 1) "1 ticked item" else "$count ticked items",
+            color = KeepItColors.TextMuted,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(start = 16.dp),
+        )
+    }
+}
+
+/**
+ * The ticked row offered under the new one being typed (see [suggestFromChecked]); a tap takes it.
+ * It never takes focus, so the row being typed keeps it and the keyboard stays up: with a mouse or
+ * a hardware keyboard a press would otherwise move focus, which ends the offer before the click
+ * lands. It is brought into
+ * view as it appears: the row being typed is often the last one above the keyboard, and an offer
+ * under the keyboard is none.
+ */
+@Composable
+private fun TickedOffer(text: String, onTake: () -> Unit) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { } // laid out first, or there is nothing to bring into view
+        requester.bringIntoView()
+    }
+    androidx.compose.material3.TextButton(
+        onClick = onTake,
+        // In line with the row's text: past the checkbox's 48dp, then the field's own 16dp.
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier
+            .padding(start = 48.dp)
+            .focusProperties { canFocus = false }
+            .bringIntoViewRequester(requester),
+    ) {
+        Icon(
+            Icons.Filled.Replay,
+            contentDescription = null,
+            tint = KeepItColors.TextMuted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            "  $text",
+            color = KeepItColors.TextMuted,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(" · from ticked", color = KeepItColors.TextFaint, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+/**
+ * A cheap fingerprint of everything the editor persists, so the autosave effect only fires on a real
+ * content change (not on every recomposition). Includes each checklist item's id, checked state, and
+ * text so toggling a box or editing a row counts as an edit.
+ */
+private fun editSignatureOf(
+    type: String,
+    title: String,
+    body: String,
+    color: String?,
+    listIds: Set<String>,
+    items: List<EditableItem>,
+): String {
+    val parts = buildList {
+        add(type)
+        add(title)
+        add(body)
+        add(color ?: "")
+        add(listIds.sorted().joinToString(","))
+        items.forEach { add("${it.id ?: "*"}=${it.isChecked}:${it.text}") }
+    }
+    // Length-prefix each field so no separator char is needed and no two distinct field
+    // sets can collide into the same fingerprint.
+    return parts.joinToString("") { "${it.length}:$it" }
+}
+
+/** Transparent text fields on the note-colored canvas, like the web editor's borderless inputs. */
+@Composable
+private fun transparentFieldColors() = TextFieldDefaults.colors(
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+    disabledContainerColor = Color.Transparent,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent,
+    cursorColor = KeepItColors.AccentInk,
+)
+
+/**
+ * This value with its text cut to [max] (see [NoteLimits.cut]) and the cursor kept inside it — what
+ * a paste past the limit leaves behind, rather than a note the server would refuse.
+ */
+private fun TextFieldValue.capped(max: Int): TextFieldValue {
+    if (text.length <= max) return this
+    val cut = NoteLimits.cut(text, max)
+    return TextFieldValue(
+        text = cut,
+        selection = TextRange(selection.start.coerceAtMost(cut.length), selection.end.coerceAtMost(cut.length)),
+    )
+}
+
+/** A field's supporting line saying it is full, shown only while [atLimit]. */
+private fun limitNotice(atLimit: Boolean, message: String): (@Composable () -> Unit)? =
+    if (!atLimit) null else { { Text(message, color = KeepItColors.TextMuted, fontSize = 12.sp) } }
+
+/**
+ * This note's content as the editor would send it once loaded: text trimmed, blank as null, the
+ * checklist's blank rows dropped and the rest numbered in stored order — what `persist` builds from
+ * the fields, so that comparing the two shows only what was edited.
+ */
+private fun NoteDto.asSaved() = UpdateNoteDto(
+    type = type,
+    title = title.orEmpty().trim().ifBlank { null },
+    body = body.orEmpty().trim().ifBlank { null },
+    color = color,
+    checklistItems = checklistItems
+        .sortedBy { it.order }
+        .filter { it.text.isNotBlank() }
+        .mapIndexed { index, item -> ChecklistItemDto(id = item.id, text = item.text.trim(), isChecked = item.isChecked, order = index) },
+)

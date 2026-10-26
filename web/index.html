@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>keepIT</title>
+    <!--
+      Apply the cached theme + accent before first paint to avoid a flash. The values are kept in
+      sync with the backend by SettingsProvider; this only reads the localStorage cache.
+    -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('keepit:theme') || 'dark';
+          var a = localStorage.getItem('keepit:accent') || 'forest';
+          var resolved =
+            t === 'system'
+              ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : t;
+          var el = document.documentElement;
+          el.dataset.theme = resolved;
+          el.dataset.accent = a;
+          el.style.colorScheme = resolved === 'light' ? 'light' : 'dark';
+        } catch (e) {
+          /* ignore */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

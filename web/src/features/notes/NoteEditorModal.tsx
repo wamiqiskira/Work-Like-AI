@@ -1,0 +1,534 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSetNoteLists, useUpdateNote } from './queries';
+import { useRevokeShare } from './shareQueries';
+import { noteColor } from './palette';
+import { ChecklistEditor } from './ChecklistEditor';
+import { checklistForDisplay, switchNoteType } from './checklist';
+import { Markdown } from './Markdown';
+import { MarkdownToolbar } from './MarkdownToolbar';
+import { ReminderChip } from './ReminderChip';
+import { ReminderMenu } from './ReminderMenu';
+import { ShareDialog } from './ShareDialog';
+import { MediaStrip } from './media/MediaStrip';
+import { MediaLightbox } from './media/MediaLightbox';
+import { useMediaUpload, isAcceptedImage } from './media/useMediaUpload';
+import { useDeleteNoteMedia, ACCEPTED_IMAGE_TYPES, MAX_IMAGES_PER_NOTE } from './media/queries';
+import { onListEnter } from './listEnter';
+import { ColorPicker } from '../../components/ColorPicker';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useLists } from '../lists/queries';
+import { useAuth } from '../../auth/AuthContext';
+import {
+  CheckIcon,
+  CheckSquareIcon,
+  ClockIcon,
+  EyeIcon,
+  ImageIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  PaletteIcon,
+  PencilIcon,
+  ShareIcon,
+  XIcon,
+} from '../../components/icons';
+import { cn } from '../../lib/cn';
+import { useFocusTrap } from '../../lib/useFocusTrap';
+import type { ChecklistItemDto, NoteDto, NoteField, NoteType } from '../../api/types';
+
+/** Returns true when two id sets differ (order-independent). */
+function listsChanged(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return true;
+  const set = new Set(a);
+  return b.some((id) => !set.has(id));
+}
+
+const EXPANDED_STORAGE = 'keepit:editor-expanded';
+
+/**
+ * Whether this browser last left the editor expanded. Per device, like the theme: a wide window
+ * wants it and a phone doesn't. Storage can be blocked, which just means the default size.
+ */
+function readExpanded(): boolean {
+  try {
+    return localStorage.getItem(EXPANDED_STORAGE) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function storeExpanded(expanded: boolean) {
+  try {
+    localStorage.setItem(EXPANDED_STORAGE, expanded ? '1' : '0');
+  } catch {
+    // Not remembered, which costs one click next time.
+  }
+}
+
+/**
+ * Full-note editor shown over the grid. Edits title, body/checklist, color, and list membership;
+ * persists on close (content via PUT, list membership via the per-user lists endpoint) only when
+ * something actually changed.
+ *
+ * On a shared note the caller's access governs what's editable: a viewer (`canEdit === false`) sees
+ * the content read-only but can still file it into their own lists (list membership is per-user).
+ * Only the owner can open the share dialog.
+ */
+export function NoteEditorModal({ note, onClose }: { note: NoteDto; onClose: () => void }) {
+  const update = useUpdateNote();
+  const setLists = useSetNoteLists();
+  const revoke = useRevokeShare(note.id);
+  const { user } = useAuth();
+  const { data: allLists } = useLists();
+
+  const canEdit = note.canEdit;
+
+  const { pending, errors, addFiles, dismissError } = useMediaUpload(note.id);
+  const deleteMedia = useDeleteNoteMedia();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  // Images and recordings are capped separately on the server, so only images count here.
+  const atImageLimit =
+    note.media.filter((m) => m.kind !== 'Audio').length + pending.length >= MAX_IMAGES_PER_NOTE;
+
+  /** Collaborator-only: remove the caller's own share, dropping the note from their grid. */
+  function leaveNote() {
+    if (note.isOwner || !user) return;
+    revoke.mutate(user.id, { onSettled: onClose });
+  }
+
+  // The note as it was when the editor opened: what a save compares against to find what this
+  // editor changed. Not `note` itself — realtime keeps that current, so a title a collaborator
+  // changed meanwhile would look like this editor's change and be sent back over theirs.
+  const [opened] = useState(note);
+  const [type, setType] = useState<NoteType>(note.type);
+  const [title, setTitle] = useState(note.title ?? '');
+  const [body, setBody] = useState(note.body ?? '');
+  const [items, setItems] = useState<ChecklistItemDto[]>(note.checklistItems);
+  const [color, setColor] = useState(note.color ?? 'default');
+  const [listIds, setListIds] = useState<string[]>(note.listIds);
+  const [showColors, setShowColors] = useState(false);
+  const [showReminder, setShowReminder] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [expanded, setExpanded] = useState(readExpanded);
+  // What the Text ↔ Checklist switch would make of the note; null when its text is too long for a
+  // checklist, which turns the switch off.
+  const switched = useMemo(() => switchNoteType(type, body, items), [type, body, items]);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Released for the share dialog, the leave confirmation and the image viewer alike: each renders
+  // outside the panel, so a trap scoped to the panel would keep pulling focus back out of them.
+  // Whichever child is up owns the tab ring while it is.
+  useFocusTrap(panelRef, !showShare && !confirmLeave && lightbox === null);
+
+  function save() {
+    const cleanItems = items
+      .filter((i) => i.text.trim())
+      .map((i, idx) => ({ ...i, text: i.text.trim(), order: idx }));
+
+    // Both sides are compared and saved, whatever `type` is. The Text ↔ Checklist switch converts
+    // one into the other and empties the side it leaves (`switchNoteType`), so a switched note
+    // sends both: the content in its new form, and the old form cleared, which leaves nothing
+    // hidden behind the switch on the server either.
+    const nextBody = body.trim() || null;
+    const nextColor = color === 'default' ? null : color;
+    // What differs from the note as it was opened, and so all the update sets: a collaborator may
+    // have changed another part meanwhile, which sending the whole note would undo.
+    const changed: NoteField[] = [];
+    if (type !== opened.type) changed.push('Type');
+    if ((title.trim() || null) !== (opened.title ?? null)) changed.push('Title');
+    if (nextBody !== (opened.body ?? null)) changed.push('Body');
+    if (nextColor !== (opened.color ?? null)) changed.push('Color');
+    if (
+      JSON.stringify(cleanItems.map((i) => [i.text, i.isChecked])) !==
+      JSON.stringify(opened.checklistItems.map((i) => [i.text, i.isChecked]))
+    ) {
+      changed.push('ChecklistItems');
+    }
+
+    // Only owners/editors persist content; viewers can't (the server would 403 anyway).
+    if (canEdit && changed.length > 0) {
+      update.mutate({
+        id: note.id,
+        body: {
+          type,
+          title: title.trim() || null,
+          body: nextBody,
+          color: nextColor,
+          checklistItems: cleanItems,
+          fields: changed,
+        },
+      });
+    }
+    // List membership is per-user — allowed even for viewers.
+    if (listsChanged(listIds, opened.listIds)) {
+      setLists.mutate({ id: note.id, listIds });
+    }
+    onClose();
+  }
+
+  // Esc closes (and saves) — unless a child dialog owns the key, which dismisses itself instead.
+  useEffect(() => {
+    if (showShare || confirmLeave) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') save();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, title, body, items, color, listIds, showShare, confirmLeave]);
+
+  const swatch = noteColor(color);
+
+  return (
+    <div
+      className={cn(
+        'fade-in fixed inset-0 z-50 grid place-items-start overflow-y-auto bg-scrim p-4 backdrop-blur-sm',
+        !expanded && 'pt-[8dvh]',
+      )}
+      onMouseDown={save}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title.trim() || 'Note'}
+        onMouseDown={(e) => e.stopPropagation()}
+        // Dropping an image anywhere on the panel attaches it; pasting a screenshot does the same,
+        // which is the gesture people actually reach for on desktop.
+        onDragOver={canEdit ? (e) => e.preventDefault() : undefined}
+        onDrop={
+          canEdit
+            ? (e) => {
+                const files = Array.from(e.dataTransfer.files).filter(isAcceptedImage);
+                if (!files.length) return;
+                e.preventDefault();
+                void addFiles(files);
+              }
+            : undefined
+        }
+        onPaste={
+          canEdit
+            ? (e) => {
+                const files = Array.from(e.clipboardData.files).filter(isAcceptedImage);
+                if (!files.length) return; // let normal text paste through
+                e.preventDefault();
+                void addFiles(files);
+              }
+            : undefined
+        }
+        // Never taller than the window, so the bar at the bottom stays in reach however long the
+        // note: the body below scrolls instead. Expanded, it fills the window, wider too.
+        className={cn(
+          'pop-in mx-auto flex w-full flex-col rounded-2xl border elev-overlay',
+          expanded ? 'h-[calc(100dvh-2rem)] max-w-5xl' : 'max-h-[calc(92dvh-1rem)] max-w-2xl',
+        )}
+        style={{ backgroundColor: swatch.bg, borderColor: swatch.border }}
+      >
+        <div className="flex min-h-0 flex-auto flex-col overflow-y-auto p-5">
+          {!note.isOwner && (
+            <div className="mb-3 flex items-center gap-1.5 text-xs text-text-faint">
+              <EyeIcon className="text-sm" />
+              Shared with you{note.canEdit ? ' — you can edit' : ' — view only'}
+            </div>
+          )}
+          <MediaStrip
+            noteId={note.id}
+            media={note.media}
+            pending={pending}
+            canEdit={canEdit}
+            onRemove={(mediaId) => deleteMedia.mutate({ noteId: note.id, mediaId })}
+            onOpen={setLightbox}
+          />
+
+          {errors.map((message, i) => (
+            <div
+              key={`${message}-${i}`}
+              className="mb-2 flex items-start justify-between gap-2 rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger"
+            >
+              <span>{message}</span>
+              <button
+                type="button"
+                onClick={() => dismissError(i)}
+                aria-label="Dismiss"
+                className="focus-ring shrink-0 rounded p-0.5 hover:bg-overlay-hover"
+              >
+                <XIcon className="text-xs" />
+              </button>
+            </div>
+          ))}
+
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Title"
+            readOnly={!canEdit}
+            className="w-full bg-transparent text-lg font-medium outline-none placeholder:text-text-faint"
+          />
+          {type === 'Checklist' ? (
+            <div className="mt-3">
+              {canEdit ? (
+                <ChecklistEditor items={items} onChange={setItems} />
+              ) : (
+                <ReadOnlyChecklist items={items} />
+              )}
+            </div>
+          ) : canEdit ? (
+            <>
+              <div className="mb-2 mt-3 flex items-center justify-between gap-2">
+                {preview ? (
+                  <span className="text-xs text-text-faint">Preview</span>
+                ) : (
+                  <MarkdownToolbar textareaRef={bodyRef} onChange={setBody} />
+                )}
+                <button
+                  type="button"
+                  title={preview ? 'Edit' : 'Preview'}
+                  aria-label={preview ? 'Edit' : 'Preview'}
+                  onClick={() => setPreview((p) => !p)}
+                  className="focus-ring grid size-7 place-items-center rounded-md text-sm text-text-muted transition hover:bg-overlay-hover hover:text-text"
+                >
+                  {preview ? <PencilIcon /> : <EyeIcon />}
+                </button>
+              </div>
+              {preview ? (
+                body.trim() ? (
+                  <Markdown text={body} />
+                ) : (
+                  <p className="text-sm italic text-text-faint">Nothing to preview.</p>
+                )
+              ) : (
+                // The one part of the panel that gives way when it runs out of height: it grows
+                // with its text (`field-sizing: content`) until the panel is full, then scrolls in
+                // place, keeping the formatting bar and the lists in view. Expanded, it fills the
+                // panel. Anything else too tall scrolls the whole body.
+                <textarea
+                  ref={bodyRef}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  onKeyDown={onListEnter(setBody)}
+                  placeholder="Take a note…"
+                  className="field-sizing-content min-h-48 w-full flex-auto resize-none bg-transparent text-sm leading-relaxed outline-none placeholder:text-text-faint"
+                />
+              )}
+            </>
+          ) : (
+            // Viewers get the rendered note, not raw Markdown in a disabled textarea.
+            body.trim() && (
+              <div className="mt-3">
+                <Markdown text={body} />
+              </div>
+            )
+          )}
+
+          {(allLists?.length ?? 0) > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {allLists!.map((l) => {
+                const on = listIds.includes(l.id);
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() =>
+                      setListIds((cur) =>
+                        on ? cur.filter((id) => id !== l.id) : [...cur, l.id],
+                      )
+                    }
+                    className={cn(
+                      'focus-ring rounded-full border px-3 py-1 text-xs transition',
+                      on
+                        ? 'border-accent-ink/60 bg-accent/15 text-accent-ink'
+                        : 'border-border-strong text-text-muted hover:text-text',
+                    )}
+                  >
+                    {l.icon && (
+                      <span aria-hidden="true" className="mr-1">
+                        {l.icon}
+                      </span>
+                    )}
+                    {l.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {showColors && canEdit && (
+            <div className="mt-4 rounded-lg border border-border-subtle bg-canvas/40 p-2">
+              <ColorPicker value={color} onPick={setColor} />
+            </div>
+          )}
+
+          {/* Applies instantly (like pin) — independent of the editor's save-on-close diff. */}
+          {showReminder && <ReminderMenu note={note} onClose={() => setShowReminder(false)} />}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-overlay-line px-4 py-2.5">
+          <div className="flex items-center gap-1">
+            {canEdit && (
+              <>
+                <EditorTool label="Background" onClick={() => setShowColors((s) => !s)}>
+                  <PaletteIcon className="text-lg" />
+                </EditorTool>
+                <EditorTool
+                  label={
+                    type === 'Checklist'
+                      ? 'Switch to text'
+                      : switched
+                        ? 'Switch to checklist'
+                        : 'Too long for a checklist'
+                  }
+                  onClick={() => {
+                    if (!switched) return;
+                    setType(switched.type);
+                    setBody(switched.body);
+                    setItems(switched.items);
+                  }}
+                  disabled={!switched}
+                >
+                  <CheckSquareIcon className={cn('text-lg', type === 'Checklist' && 'text-accent-ink')} />
+                </EditorTool>
+                <EditorTool
+                  label={atImageLimit ? `Limit is ${MAX_IMAGES_PER_NOTE} images` : 'Add image'}
+                  onClick={() => fileInput.current?.click()}
+                  disabled={atImageLimit}
+                >
+                  <ImageIcon className="text-lg" />
+                </EditorTool>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ACCEPTED_IMAGE_TYPES}
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    void addFiles(Array.from(e.target.files ?? []));
+                    e.target.value = ''; // so picking the same file twice still fires
+                  }}
+                />
+              </>
+            )}
+            {/* Reminders are per-user, so viewers get this too — no canEdit gate. */}
+            <EditorTool label="Remind me" onClick={() => setShowReminder((s) => !s)}>
+              <ClockIcon className={cn('text-lg', note.remindAtUtc != null && 'text-accent-ink')} />
+            </EditorTool>
+            {note.isOwner && (
+              <EditorTool label="Share" onClick={() => setShowShare(true)}>
+                <ShareIcon className={cn('text-lg', note.isShared && 'text-accent-ink')} />
+              </EditorTool>
+            )}
+            <ReminderChip note={note} onClick={() => setShowReminder(true)} />
+            {!note.isOwner && (
+              <button
+                type="button"
+                onClick={() => setConfirmLeave(true)}
+                disabled={revoke.isPending}
+                className="focus-ring ml-1 rounded-md px-2 py-1 text-xs text-text-muted transition hover:bg-overlay-hover hover:text-text disabled:opacity-50"
+              >
+                {revoke.isPending ? 'Leaving…' : 'Leave note'}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <EditorTool
+              label={expanded ? 'Shrink' : 'Expand'}
+              onClick={() => {
+                setExpanded(!expanded);
+                storeExpanded(!expanded);
+              }}
+            >
+              {expanded ? <MinimizeIcon className="text-lg" /> : <MaximizeIcon className="text-lg" />}
+            </EditorTool>
+            <button
+              type="button"
+              onClick={save}
+              className="focus-ring rounded-md px-4 py-1.5 text-sm font-medium text-text-muted transition hover:bg-overlay-hover hover:text-text"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {showShare && note.isOwner && (
+        <ShareDialog note={note} onClose={() => setShowShare(false)} />
+      )}
+
+      {confirmLeave && (
+        <ConfirmDialog
+          title="Leave this note?"
+          body={<p>It disappears from your grid until someone invites you again.</p>}
+          confirmLabel="Leave note"
+          tone="danger"
+          busy={revoke.isPending}
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={() => {
+            setConfirmLeave(false);
+            leaveNote();
+          }}
+        />
+      )}
+
+      {lightbox !== null && note.media.length > 0 && (
+        <MediaLightbox
+          noteId={note.id}
+          media={note.media}
+          index={Math.min(lightbox, note.media.length - 1)}
+          onClose={() => setLightbox(null)}
+          onIndexChange={setLightbox}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Static, non-interactive rendering of a checklist for viewers (no edit affordances). */
+function ReadOnlyChecklist({ items }: { items: ChecklistItemDto[] }) {
+  return (
+    <ul className="space-y-1">
+      {checklistForDisplay(items).map((it, i) => (
+        <li key={it.id ?? i} className="flex items-start gap-2 text-sm">
+          <span
+            className={cn(
+              'mt-0.5 grid size-4 shrink-0 place-items-center rounded border',
+              it.isChecked ? 'border-accent bg-accent text-black' : 'border-border-control',
+            )}
+          >
+            {it.isChecked && <CheckIcon className="text-[10px]" />}
+          </span>
+          <span className={cn('text-text', it.isChecked && 'text-text-faint line-through')}>
+            {it.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A small icon button in the editor toolbar. */
+function EditorTool({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="focus-ring grid size-8 place-items-center rounded-full text-text-muted transition hover:bg-overlay-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+    >
+      {children}
+    </button>
+  );
+}

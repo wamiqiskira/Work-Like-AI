@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Offline mode: detect connectivity returning to replay queued changes. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Native notifications: runtime-granted on 13+; requested contextually (first reminder set)
+         and manageable in the in-app Settings screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Voice notes. Requested only when the user first taps record, never at launch, and the app
+         works entirely without it: declining costs the microphone button and nothing else. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A phone without a microphone is still a perfectly good keepIT client. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Reminders fire via AlarmManager so they work offline / app closed. Exact timing is special
+         app access the user grants in Settings; without it alarms fall back to a ~10-min window. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Alarms don't survive a reboot — re-arm from the persisted reminder snapshot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- networkSecurityConfig: trusts user-installed CAs (self-hosted self-signed / private-CA certs)
+         on top of the system store, and permits cleartext for LAN / emulator http. See the config. -->
+    <application
+        android:name=".KeepItApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/Theme.KeepITApp">
+
+        <!-- singleTask so widget taps land in the running instance via onNewIntent. uiMode is
+             handled in place: Compose restyles from the new configuration, so neither the phone's
+             dark-mode switch nor a theme picked in Settings (which changes the app's night mode)
+             tears the activity down mid-screen. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="uiMode"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.KeepITApp"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Share target: text shared from other apps (browser, etc.) lands in the composer,
+                 pre-filled. singleTask routes it through onNewIntent when already running. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Fires due note reminders as native notifications (AlarmManager target). -->
+        <receiver
+            android:name=".notifications.ReminderAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Re-arms the reminder alarm after events that silently drop it: reboot, app update, and
+             the exact-alarm grant (system broadcasts reach non-exported receivers). -->
+        <receiver
+            android:name=".notifications.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Home-screen widget: recent notes + quick-add (Glance). -->
+        <receiver
+            android:name=".widget.KeepItWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/keepit_widget_info" />
+        </receiver>
+
+        <!--
+          Lets the camera app write a capture into our cache dir. The framework instantiates this
+          class BY NAME from this entry, which is exactly the shape R8 strips constructors from -
+          see `reflectivelyConstructed` in app/build.gradle.kts, which guards it.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

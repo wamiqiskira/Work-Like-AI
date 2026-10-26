@@ -1,0 +1,60 @@
+name: Work Like AI - test APK
+
+# Build the Android client independently of upstream's server and release publishing jobs.
+# Run in our own repository. This workflow publishes an Actions artifact,
+# not a public GitHub Release or a Play Store submission.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/work-like-ai-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: work-like-ai-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build installable Android test APK
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install the Android platform required by keepIT
+        run: sdkmanager "platforms;android-37"
+      - name: Run Android unit tests
+        run: bash ./gradlew :app:testMinifiedUnitTest --no-daemon
+      - name: Build the test APK
+        # The existing minified variant uses debug signing and a distinct .minified
+        # application ID, so it can coexist with the official keepIT installation.
+        run: bash ./gradlew :app:assembleMinified --no-daemon
+      - name: Save the installable APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: work-like-ai-baseline-${{ github.run_number }}
+          path: app/app/build/outputs/apk/minified/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: work-like-ai-android-diagnostics-${{ github.run_number }}
+          path: |
+            app/app/build/reports/tests/testMinifiedUnitTest/
+            app/app/build/outputs/mapping/minified/
+          if-no-files-found: ignore
+          retention-days: 7
