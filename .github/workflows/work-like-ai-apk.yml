@@ -33,8 +33,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - name: Install the Android platform required by keepIT
-        run: sdkmanager "platforms;android-37"
+      - name: Set up Android SDK and compile platform
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37'
+          log-accepted-android-sdk-licenses: 'false'
       - name: Run Android unit tests
         run: bash ./gradlew :app:testMinifiedUnitTest --no-daemon
       - name: Build the test APK
