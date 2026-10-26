@@ -29,7 +29,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.hyperstarit.keepitapp"
+        applicationId = "com.worklikeai.app"
+        val serviceUrl = providers.gradleProperty("workLikeAiServiceUrl").orElse(providers.environmentVariable("WLA_SERVICE_URL")).getOrElse("")
+        buildConfigField("String", "SERVICE_URL", "\"${serviceUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         minSdk = 34
         targetSdk = 36
         // Static version is the source of truth — F-Droid reads these literals from the tagged
@@ -110,10 +112,15 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
 dependencies {
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.google.identity)
+    implementation(libs.play.billing)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

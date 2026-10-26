@@ -69,6 +69,13 @@ class BackupRulesTest {
     }
 
     @Test
+    fun `the planning service session never leaves the device`() {
+        for ((section, rules) in sections) {
+            assertTrue("<$section> must exclude the planning identity and drafts", excludes(rules).any { covers(it, "sharedpref", "worklikeai_session.xml") })
+        }
+    }
+
+    @Test
     fun `downloaded images stay behind`() {
         for ((section, rules) in sections) {
             assertTrue(

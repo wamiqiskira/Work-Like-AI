@@ -53,6 +53,9 @@ val Context.appContainer: AppContainer
 
 class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val projects = org.hyperstarit.keepitapp.work.ProjectStore(context)
+    val planning = org.hyperstarit.keepitapp.work.PlanningClient(context)
+    val subscriptions = org.hyperstarit.keepitapp.work.PlaySubscriptions(context, planning, appScope)
 
     /** Server-backed or standalone; read by every path that would otherwise reach for the network. */
     val appMode = AppMode(context.applicationContext)

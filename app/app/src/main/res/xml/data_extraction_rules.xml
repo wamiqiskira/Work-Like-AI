@@ -21,11 +21,13 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="worklikeai_session.xml"/>
         <exclude domain="sharedpref" path="keepit_net.xml"/>
         <exclude domain="file" path="offline/media"/>
         <exclude domain="file" path="offline/people"/>
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="worklikeai_session.xml"/>
         <exclude domain="sharedpref" path="keepit_net.xml"/>
         <exclude domain="file" path="offline/media"/>
         <exclude domain="file" path="offline/people"/>
