@@ -152,7 +152,7 @@ internal fun ProjectDetail(
                 shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
             ) {
                 Row(Modifier.clickable { onTask(row.task) }.padding(end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = row.task.status == "done", onCheckedChange = { onToggle(row.task) })
+                    Checkbox(checked = row.task.status == "done", onCheckedChange = { onToggle(row.task) }, modifier = Modifier.semantics { contentDescription = if (row.task.status == "done") "Reopen ${row.task.title}" else "Complete ${row.task.title}" })
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                         Text(row.task.title, style = MaterialTheme.typography.bodyMedium,
                             textDecoration = if (row.task.status == "done") TextDecoration.LineThrough else null,

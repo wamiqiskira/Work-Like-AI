@@ -4,3 +4,4 @@ node_modules
 test
 *.key
 *.sqlite*
+deploy/secrets

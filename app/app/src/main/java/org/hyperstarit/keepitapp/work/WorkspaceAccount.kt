@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.android.billingclient.api.ProductDetails
 import org.hyperstarit.keepitapp.R
@@ -76,11 +78,11 @@ internal fun AccountPanel(
             Text("Make yourself comfortable", style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text("Dark appearance"); Text("A softer view after hours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Switch(checked = pref != ThemePref.Light, onCheckedChange = onTheme)
+                Switch(checked = pref != ThemePref.Light, onCheckedChange = onTheme, modifier = Modifier.semantics { contentDescription = "Dark appearance" })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text("Reduce motion"); Text("Keep illustrations and transitions still.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Switch(checked = reducedMotion, onCheckedChange = onMotion)
+                Switch(checked = reducedMotion, onCheckedChange = onMotion, modifier = Modifier.semantics { contentDescription = "Reduce motion" })
             }
         } }
         item { QuietCard {
@@ -111,21 +113,22 @@ internal fun monthlyOffer(product: ProductDetails) = product.subscriptionOfferDe
 
 @Composable
 internal fun PlansPanel(
-    account: AccountInfo?, billingEnabled: Boolean, products: List<ProductDetails>,
+    account: AccountInfo?, billingEnabled: Boolean, products: List<ProductDetails>, plans: List<CloudPlan>,
     onChoose: (ProductDetails) -> Unit, onSignIn: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val tiers = listOf(Triple("Free", 10, ""), Triple("Starter", 35, "worklikeai_starter"), Triple("Pro", 300, "worklikeai_pro"))
+    val tiers = plans.ifEmpty { listOf(CloudPlan("free", "Free", 10, 0), CloudPlan("starter", "Starter", 35, 1), CloudPlan("pro", "Pro", 300, 5)) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
             Eyebrow("Room for your next idea")
             Text("Small price.\nMore possibility.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineLarge)
             Text("One credit plans a project or breaks down one task. Your manual notes and tasks are always unlimited.", Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        tiers.forEachIndexed { index, (name, credits, productId) -> item {
+        tiers.forEachIndexed { index, tier -> item {
+            val name = tier.name; val credits = tier.limit; val productId = tier.productId
             val product = products.firstOrNull { it.productId == productId }
             val phase = product?.let(::monthlyOffer)?.pricingPhases?.pricingPhaseList?.lastOrNull()
-            val current = account?.usage?.plan == name.lowercase()
+            val current = account?.usage?.plan == tier.id
             QuietCard(highlighted = index == 2) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(name, style = MaterialTheme.typography.titleLarge)

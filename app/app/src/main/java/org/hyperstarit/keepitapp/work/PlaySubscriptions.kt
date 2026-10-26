@@ -3,6 +3,7 @@ package org.hyperstarit.keepitapp.work
 import android.app.Activity
 import android.content.Context
 import com.android.billingclient.api.*
+import com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +41,7 @@ class PlaySubscriptions(context: Context, private val cloud: PlanningClient, pri
     }
     private fun queryProducts() {
         val params = QueryProductDetailsParams.newBuilder().setProductList(
-            listOf("worklikeai_starter", "worklikeai_pro").map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.SUBS).build() },
+            cloud.config.value.plans.map { it.productId }.filter { it.isNotBlank() }.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.SUBS).build() },
         ).build()
         billing.queryProductDetailsAsync(params) { result, details ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) _products.value = details.productDetailsList
@@ -76,9 +77,9 @@ class PlaySubscriptions(context: Context, private val cloud: PlanningClient, pri
         val existing = owned.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         if (existing != null) {
             val oldProduct = existing.products.firstOrNull() ?: return
-            val mode = if (product.productId == "worklikeai_pro") BillingFlowParams.SubscriptionProductReplacementParams.ReplacementMode.CHARGE_PRORATED_PRICE
-                else BillingFlowParams.SubscriptionProductReplacementParams.ReplacementMode.DEFERRED
-            productParams.setSubscriptionProductReplacementParams(BillingFlowParams.SubscriptionProductReplacementParams.newBuilder().setOldProductId(oldProduct).setReplacementMode(mode).build())
+            val mode = if (product.productId == cloud.config.value.plans.firstOrNull { it.id == "pro" }?.productId) SubscriptionProductReplacementParams.ReplacementMode.CHARGE_PRORATED_PRICE
+                else SubscriptionProductReplacementParams.ReplacementMode.DEFERRED
+            productParams.setSubscriptionProductReplacementParams(SubscriptionProductReplacementParams.newBuilder().setOldProductId(oldProduct).setReplacementMode(mode).build())
             params.setSubscriptionUpdateParams(BillingFlowParams.SubscriptionUpdateParams.newBuilder().setOldPurchaseToken(existing.purchaseToken).build())
         }
         val result = billing.launchBillingFlow(activity, params.setProductDetailsParamsList(listOf(productParams.build())).build())

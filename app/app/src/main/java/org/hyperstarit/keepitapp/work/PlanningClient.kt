@@ -26,7 +26,8 @@ import java.util.concurrent.TimeUnit
 
 @Serializable data class WorkUser(val id: String, val name: String, val email: String)
 @Serializable data class Usage(val plan: String = "free", val limit: Int = 10, val used: Int = 0, val remaining: Int = 10, val resetsAt: Long = 0)
-@Serializable data class CloudConfig(val googleClientId: String = "", val planningEnabled: Boolean = false, val billingEnabled: Boolean = false)
+@Serializable data class CloudPlan(val id: String, val name: String, val limit: Int, val usdMonthly: Int, val productId: String = "")
+@Serializable data class CloudConfig(val googleClientId: String = "", val planningEnabled: Boolean = false, val billingEnabled: Boolean = false, val plans: List<CloudPlan> = emptyList())
 @Serializable data class WorkSession(val token: String, val expiresAt: Long, val user: WorkUser)
 @Serializable data class AccountInfo(val user: WorkUser, val usage: Usage, val billingAccountId: String)
 @Serializable data class Generation(val draft: PlanDraft, val usage: Usage)

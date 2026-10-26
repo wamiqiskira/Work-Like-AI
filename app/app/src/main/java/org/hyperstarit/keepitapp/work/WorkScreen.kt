@@ -48,6 +48,7 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
     var reducedMotion by rememberSaveable { mutableStateOf(prefs.getBoolean("reduceMotion", false)) }
     var page by rememberSaveable { mutableStateOf("projects") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var loadedOwner by rememberSaveable { mutableStateOf(session?.user?.id) }
     val project = projects.firstOrNull { it.id == selectedId }
     var selectedTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     val task = project?.tasks?.firstOrNull { it.id == selectedTaskId }
@@ -104,7 +105,10 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
     }
 
     LaunchedEffect(session?.user?.id) {
-        selectedId = null; selectedTaskId = null; collapsed = emptySet()
+        if (loadedOwner != session?.user?.id) {
+            selectedId = null; selectedTaskId = null; collapsed = emptySet()
+        }
+        loadedOwner = session?.user?.id
         try {
             store.selectOwner(session?.user?.id)
             savedDraft = cloud.savedDraft()
@@ -189,7 +193,7 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
                         onMotion = { reducedMotion = it; prefs.edit().putBoolean("reduceMotion", it).apply() },
                         onExport = { export.launch("work-like-ai-projects.json") }, onImport = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                         onDeleteAccount = { deleteAccount = true }, onLicences = { showLicences = true })
-                    "plans" -> PlansPanel(account, config.billingEnabled, products,
+                    "plans" -> PlansPanel(account, config.billingEnabled, products, config.plans,
                         onChoose = { product -> context.activity()?.let { container.subscriptions.purchase(it, product) } },
                         onSignIn = { page = "account" }, onRestore = { container.subscriptions.restore() })
                     else -> ProjectHome(projects, session?.user?.name, query, { query = it }, onNew = { showBrief = true }, onOpen = { selectedId = it.id; collapsed = emptySet() })

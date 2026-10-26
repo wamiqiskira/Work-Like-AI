@@ -1,0 +1,36 @@
+services:
+  api:
+    build:
+      context: ..
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8081
+      DATABASE_PATH: /data/worklikeai.sqlite
+    volumes:
+      - worklikeai_data:/data
+      - ./secrets:/run/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      WLA_DOMAIN: ${WLA_DOMAIN:?Set WLA_DOMAIN to your API hostname}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+volumes:
+  worklikeai_data:
+  caddy_data:
+  caddy_config:

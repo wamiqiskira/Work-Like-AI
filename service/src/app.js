@@ -55,14 +55,16 @@ export function playVerifier(config) {
     const lastDay = new Date(Date.UTC(monthBefore.getUTCFullYear(), monthBefore.getUTCMonth() + 1, 0)).getUTCDate();
     monthBefore.setUTCDate(Math.min(day, lastDay));
     const active = ['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', 'SUBSCRIPTION_STATE_CANCELED'].includes(data.subscriptionState) && end > Date.now();
-    if (active && data.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING') {
-      await client.request({ method: 'POST', url: `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(config.playPackage)}/purchases/subscriptions/${encodeURIComponent(item.productId)}/tokens/${encodeURIComponent(token)}:acknowledge`, data: {} });
-    }
     return {
       plan: item.productId === config.proProduct ? 'pro' : 'starter', active,
       start: Math.max(purchaseStart, monthBefore.getTime()), end,
       linkedToken: data.linkedPurchaseToken ?? null,
       accountId: data.externalAccountIdentifiers?.obfuscatedExternalAccountId ?? null,
+      acknowledge: async () => {
+        if (active && data.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING') {
+          await client.request({ method: 'POST', url: `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(config.playPackage)}/purchases/subscriptions/${encodeURIComponent(item.productId)}/tokens/${encodeURIComponent(token)}:acknowledge`, data: {} });
+        }
+      },
     };
   };
 }
@@ -83,6 +85,7 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
       // Fail closed for paid inference when purchase state cannot be reconciled.
       const verified = await verifyPlay(purchase.token);
       store.setSubscription(id, purchase.token, verified);
+      await verified.acknowledge?.();
     }
   }
   return createServer(async (req, res) => {
@@ -94,7 +97,7 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
       if (req.method === 'GET' && path === '/health') return reply(res, 200, { status: 'ok' });
       if (req.method === 'GET' && path === '/v1/config') return reply(res, 200, {
         googleClientId: config.googleClientId || '', planningEnabled: Boolean(config.deepSeekKey),
-        billingEnabled: Boolean(config.playPackage), plans: PLANS,
+        billingEnabled: Boolean(config.playPackage), plans: PLANS.map(plan => ({ ...plan, productId: plan.id === 'free' ? '' : plan.id === 'starter' ? config.starterProduct : config.proProduct })),
       });
       if (req.method === 'POST' && path === '/v1/auth/challenge') {
         rate(`login:${req.socket.remoteAddress}`, 15);
@@ -121,7 +124,10 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
         if (notification.packageName !== config.playPackage) throw new Problem(400, 'wrong_package', 'Unexpected package.');
         const purchaseToken = notification.subscriptionNotification?.purchaseToken;
         const owner = purchaseToken && store.subscriptionOwner(purchaseToken);
-        if (owner) store.setSubscription(owner, purchaseToken, await verifyPlay(purchaseToken));
+        if (owner) {
+          const verified = await verifyPlay(purchaseToken);
+          store.setSubscription(owner, purchaseToken, verified); await verified.acknowledge?.();
+        }
         return reply(res, 200, { received: true });
       }
       const token = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
@@ -142,6 +148,7 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
         const verified = await verifyPlay(body.purchaseToken);
         if (verified.accountId !== hash(user.id)) throw new Problem(409, 'purchase_account_mismatch', 'Sign in to the app account that made this purchase.');
         store.setSubscription(user.id, body.purchaseToken, verified);
+        await verified.acknowledge?.();
         return reply(res, 200, { usage: store.usage(user.id) });
       }
       if (req.method === 'POST' && path === '/v1/planning') {
