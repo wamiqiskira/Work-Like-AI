@@ -36,7 +36,7 @@ jobs:
       - name: Set up Android SDK and compile platform
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-37'
+          packages: 'platform-tools platforms;android-37.0'
           log-accepted-android-sdk-licenses: 'false'
       - name: Run Android unit tests
         run: bash ./gradlew :app:testMinifiedUnitTest --no-daemon
