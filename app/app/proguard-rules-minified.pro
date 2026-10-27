@@ -80,3 +80,4 @@
 # Compose UI tests load framework APIs from a separately minified test APK. Preserve the framework
 # surface only in this emulator-test variant so the test APK and minified app resolve the same APIs.
 -keep class androidx.compose.** { *; }
+-keep class androidx.collection.** { *; }
