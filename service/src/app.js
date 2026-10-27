@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
 import { OAuth2Client, GoogleAuth } from 'google-auth-library';
 import { PLANS, Problem, hash } from './store.js';
 import { validateInput } from './planner.js';
@@ -93,18 +94,20 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
     try {
       const url = new URL(req.url, 'http://localhost');
       const path = url.pathname;
-      rate(`ip:${req.socket.remoteAddress}`, 120);
+      const forwarded = config.trustProxy ? req.headers['x-forwarded-for']?.split(',')[0]?.trim() : null;
+      const address = forwarded && isIP(forwarded) ? forwarded : req.socket.remoteAddress;
+      rate(`ip:${address}`, 120);
       if (req.method === 'GET' && path === '/health') return reply(res, 200, { status: 'ok' });
       if (req.method === 'GET' && path === '/v1/config') return reply(res, 200, {
         googleClientId: config.googleClientId || '', planningEnabled: Boolean(config.deepSeekKey),
         billingEnabled: Boolean(config.playPackage), plans: PLANS.map(plan => ({ ...plan, productId: plan.id === 'free' ? '' : plan.id === 'starter' ? config.starterProduct : config.proProduct })),
       });
       if (req.method === 'POST' && path === '/v1/auth/challenge') {
-        rate(`login:${req.socket.remoteAddress}`, 15);
+        rate(`login:${address}`, 15);
         return reply(res, 200, { nonce: store.challenge() });
       }
       if (req.method === 'POST' && path === '/v1/auth/google') {
-        rate(`google:${req.socket.remoteAddress}`, 15);
+        rate(`google:${address}`, 15);
         const body = await json(req);
         if (typeof body.idToken !== 'string' || body.idToken.length > 10000 || typeof body.nonce !== 'string' || body.nonce.length > 128) throw new Problem(400, 'invalid_identity', 'Sign-in data is missing.');
         const identity = await verifyGoogle(body.idToken, body.nonce);

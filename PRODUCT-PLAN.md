@@ -1,6 +1,6 @@
 # Work Like AI — product plan draft
 
-Planning draft, 26 October 2026. Proposed behavior below is open for discussion; implementation has not started.
+Product direction and implementation notes, 26 October 2026. The first implementation is on feat/work-like-ai-core; external service configuration and release testing remain.
 
 ## Purpose
 
@@ -13,7 +13,7 @@ Turn a large or unclear goal into small, understandable actions. Keep the projec
 - DeepSeek V4.1 Flash for planning through a hosted service.
 - Google sign-in for the AI planning account, usage allowance and purchase ownership.
 - Monthly AI planning allowances: Free 10, US$1 tier 35, US$5 tier 300. These are total tier allowances. One whole-project plan or one task expansion is one AI request, regardless of how many task items it returns. Manual tasks remain unlimited.
-- Paid recurrence is drafted as monthly subscriptions; the explicit confirmation question is still pending. No payment products have been configured.
+- The implementation uses monthly subscription products. Play products, prices and external account configuration remain to be set up by the owner.
 - Build Android packages on GitHub and test on a phone; development does not require Android Studio on this computer.
 - Project repository: `D:\wamiq codes\Work Like AI`.
 - Our remote: `origin`, https://github.com/wamiqiskira/Work-Like-AI.git.
@@ -79,8 +79,8 @@ Before testing sign-in, choose the app's own package identity and establish a pe
 | Tier | Draft price | Total AI planning credits each month |
 | --- | --- | --- |
 | Free | US$0 | 10 |
-| Starter (working name) | US$1/month, recurrence pending confirmation | 35 |
-| Pro (working name) | US$5/month, recurrence pending confirmation | 300 |
+| Starter | US$1/month planned launch price | 35 |
+| Pro | US$5/month planned launch price | 300 |
 
 The paid allowances replace the free allowance. The US$1 tier totals 35 rather than 45; the US$5 tier totals 300 rather than 310. Paid-tier requests are included with the purchase and should not be marketed as free.
 
@@ -158,7 +158,7 @@ Verify Google Play purchase tokens on the server before granting paid credits, a
 - How much detail should the first AI proposal show? Recommendation: a compact overview, with deeper breakdown available on each task.
 - How much conversation should precede a plan? Recommendation: ask only questions that materially affect it, then provide an editable draft.
 - What should Home emphasize? Recommendation: active projects first, with ordinary notes a single tap away.
-- Are the US$1 and US$5 tiers recurring monthly subscriptions? Recommended interpretation; awaiting the answer to the existing clarification.
+- Configure and test the two monthly Play subscription products before sale.
 
 ## Identity and billing references
 
@@ -171,4 +171,4 @@ Verify Google Play purchase tokens on the server before granting paid credits, a
 
 ## Current state
 
-The source has been imported and the original repository fetched as upstream. The project and its Git metadata are inside the dedicated Work Like AI folder. Two baseline cloud build attempts stopped during Android SDK setup; no successful APK has been produced. Build changes are paused for this planning discussion. This document is local and has not been pushed.
+The SDK naming issue is fixed and the baseline/new app builds have produced APKs. The feature branch implements the local project workspace, Google sign-in, planning service, credit ledger, paid-tier UI, typography and motion. See SETUP.md for the implemented scope and pending external Google/DeepSeek/Play/AWS setup. Public release also needs the external deletion-request page and live store/provider testing. A separate multi-round AI clarification conversation remains a follow-up; the current form accepts goal/context and returns assumptions with the plan.

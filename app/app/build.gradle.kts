@@ -56,6 +56,16 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            val developmentKeystore = System.getenv("WLA_DEBUG_KEYSTORE_PATH")
+            if (!developmentKeystore.isNullOrBlank()) {
+                storeFile = file(developmentKeystore)
+                storeType = "PKCS12"
+                storePassword = System.getenv("WLA_DEBUG_KEYSTORE_PASSWORD")
+                keyAlias = "worklikeai-dev"
+                keyPassword = System.getenv("WLA_DEBUG_KEYSTORE_PASSWORD")
+            }
+        }
         create("release") {
             if (hasReleaseSigning) {
                 storeFile = file(cred("storeFile", "KEYSTORE_PATH")!!)

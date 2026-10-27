@@ -76,3 +76,7 @@
 # a launcher. The session/worker machinery behind updateAll() is untouched.
 -keep class androidx.glance.appwidget.GlanceAppWidget { *; }
 -keep class androidx.glance.appwidget.AppWidgetComposerKt { *; }
+
+# Compose UI test's animation test environment links against this Compose runtime API.
+# Test-build only: keep the type for the instrumentation runner without changing release shrinking.
+-keep class androidx.compose.ui.platform.InfiniteAnimationPolicy { *; }

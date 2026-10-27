@@ -57,6 +57,7 @@ internal fun AccountPanel(
                     Spacer(Modifier.width(10.dp)); Text("Sign in with Google")
                 }
                 Text("Your notes and manual tasks can stay offline. AI planning needs an account and a connection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onPlans) { Text("Explore plans") }
             } else {
                 val usage = account?.usage
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

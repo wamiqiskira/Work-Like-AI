@@ -64,5 +64,12 @@ class WorkspaceSmokeTest {
         compose.onAllNodesWithText("Choose a sunny spot").onLast().performClick()
         compose.onNodeWithText("The south-facing corner gets morning light.").assertExists()
         screenshot("task-notes")
+        compose.onNodeWithText("Save changes").performScrollTo().performClick()
+        compose.onNodeWithText("You").performClick()
+        compose.onNodeWithText("Explore plans").performScrollTo().performClick()
+        waitFor("Small price.\nMore possibility.")
+        screenshot("plans")
+        compose.onNodeWithText("300").performScrollTo()
+        screenshot("pro-plan")
     }
 }

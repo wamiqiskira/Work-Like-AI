@@ -55,6 +55,26 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0'
           log-accepted-android-sdk-licenses: 'false'
+      - name: Prepare stable development signing
+        env:
+          WLA_DEV_SIGNING_JSON: ${{ secrets.WLA_DEV_SIGNING_JSON }}
+        run: |
+          if [ -z "$WLA_DEV_SIGNING_JSON" ]; then
+            echo 'WLA_DEV_SIGNING_JSON is unset; using the runner debug key for this build.'
+            exit 0
+          fi
+          python - <<'PY'
+          import base64, json, os, pathlib
+          secret = json.loads(os.environ['WLA_DEV_SIGNING_JSON'])
+          password = secret['password']
+          keystore = pathlib.Path(os.environ['RUNNER_TEMP']) / 'work-like-ai-development.p12'
+          keystore.write_bytes(base64.b64decode(secret['base64'], validate=True))
+          keystore.chmod(0o600)
+          print(f'::add-mask::{password}')
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              env.write(f'WLA_DEBUG_KEYSTORE_PATH={keystore}\n')
+              env.write(f'WLA_DEBUG_KEYSTORE_PASSWORD={password}\n')
+          PY
       - name: Run Android unit tests
         run: bash ./gradlew :app:testMinifiedUnitTest --no-daemon
       - name: Build the test APK

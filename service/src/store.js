@@ -39,9 +39,6 @@ export class Store {
         token_hash TEXT PRIMARY KEY, token TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         plan TEXT NOT NULL, period_start INTEGER NOT NULL, period_end INTEGER NOT NULL,
         state TEXT NOT NULL, checked_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS projects(
-        id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        document TEXT NOT NULL, updated_at INTEGER NOT NULL);
     `);
   }
   transaction(action) {

@@ -8,6 +8,7 @@ services:
       HOST: 0.0.0.0
       PORT: 8081
       DATABASE_PATH: /data/worklikeai.sqlite
+      TRUST_PROXY: 'true'
     volumes:
       - worklikeai_data:/data
       - ./secrets:/run/secrets:ro

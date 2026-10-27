@@ -149,3 +149,57 @@ test('HTTP auth, repeated generation, rejected identities and failed-provider ch
     assert.equal((await request('/v1/account', null, session.token)).status, 401);
   } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
 });
+
+test('paid receipts are linked to the app account before acknowledgement', async () => {
+  const store = new Store(':memory:'); const session = user(store); let ack = 0; let matching = false;
+  const server = createApp({ store, config: { deepSeekKey: 'private-provider-key', playPackage: 'com.worklikeai.app', starterProduct: 'starter', proProduct: 'pro' },
+    planner: async () => draft(), verifyPlay: async () => ({
+      accountId: matching ? hash(session.user.id) : 'another-account', plan: 'pro', active: true,
+      start: Date.now(), end: Date.now() + 86400_000, acknowledge: async () => { ack++; },
+    }),
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const configText = await (await fetch(root + '/v1/config')).text();
+    assert(!configText.includes('private-provider-key'));
+    const receipt = () => fetch(root + '/v1/billing/verify', { method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ purchaseToken: 'a-valid-receipt-token' }) });
+    assert.equal((await receipt()).status, 409); assert.equal(ack, 0);
+    assert.equal(store.usage(session.user.id).plan, 'free');
+    matching = true; const verified = await receipt();
+    assert.equal(verified.status, 200); assert.equal(ack, 1);
+    assert.equal((await verified.json()).usage.limit, 300);
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});
+
+test('two simultaneous requests cannot both use the final monthly credit', async () => {
+  const store = new Store(':memory:'); const session = user(store);
+  for (let i = 0; i < 9; i++) { store.reserve(session.user.id, `used-${i}`, hash(`goal-${i}`)); store.finish(session.user.id, `used-${i}`, draft()); }
+  let release; let entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { entered = resolve; });
+  const server = createApp({ store, config: { deepSeekKey: 'test' }, planner: async () => { entered(); await gate; return draft(); } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const generate = () => fetch(root + '/v1/planning', { method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), mode: 'project', goal: 'A final plan' }) });
+  try {
+    const first = generate(); await started;
+    const second = await generate(); assert.equal(second.status, 402);
+    release(); assert.equal((await first).status, 200);
+    assert.equal(store.usage(session.user.id).used, 10);
+  } finally { release(); await new Promise(resolve => server.close(resolve)); store.close(); }
+});
+
+test('paid renewals reset usage while a tier upgrade retains the used allowance', () => {
+  let now = Date.UTC(2026, 9, 15); const store = new Store(':memory:', () => now);
+  try {
+    const { user: account } = user(store);
+    store.setSubscription(account.id, 'starter-token', { plan: 'starter', active: true, start: now, end: Date.UTC(2026, 10, 15) });
+    store.reserve(account.id, 'used', hash('goal')); store.finish(account.id, 'used', draft());
+    store.setSubscription(account.id, 'pro-token', { plan: 'pro', active: true, start: now, end: Date.UTC(2026, 10, 15), linkedToken: 'starter-token' });
+    assert.equal(store.usage(account.id).remaining, 299);
+    now = Date.UTC(2026, 10, 15);
+    store.setSubscription(account.id, 'pro-token', { plan: 'pro', active: true, start: now, end: Date.UTC(2026, 11, 15) });
+    assert.equal(store.usage(account.id).remaining, 300);
+  } finally { store.close(); }
+});

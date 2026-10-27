@@ -8,6 +8,7 @@ const config = {
   playPackage: env.PLAY_PACKAGE_NAME || '', starterProduct: env.PLAY_STARTER_PRODUCT || 'worklikeai_starter',
   proProduct: env.PLAY_PRO_PRODUCT || 'worklikeai_pro',
   notificationAudience: env.PLAY_NOTIFICATION_AUDIENCE || '', notificationEmail: env.PLAY_NOTIFICATION_EMAIL || '',
+  trustProxy: env.TRUST_PROXY === 'true',
 };
 const store = new Store(env.DATABASE_PATH || '.data/worklikeai.sqlite');
 const server = createApp({ store, config, planner: deepSeekPlanner({ apiKey: config.deepSeekKey, model: env.DEEPSEEK_MODEL }) });
