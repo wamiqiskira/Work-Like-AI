@@ -83,3 +83,4 @@
 -keep class androidx.compose.ui.platform.InfiniteAnimationPolicy { *; }
 -keep class androidx.compose.ui.platform.ViewRootForTest { *; }
 -keep class androidx.compose.ui.platform.ViewRootForTest$Companion { *; }
+-keep class androidx.compose.ui.platform.** { *; }
