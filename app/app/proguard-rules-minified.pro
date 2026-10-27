@@ -80,3 +80,4 @@
 # Compose UI test's animation test environment links against this Compose runtime API.
 # Test-build only: keep the type for the instrumentation runner without changing release shrinking.
 -keep class androidx.compose.ui.platform.InfiniteAnimationPolicy { *; }
+-keep class androidx.compose.runtime.MonotonicFrameClock$DefaultImpls { *; }
