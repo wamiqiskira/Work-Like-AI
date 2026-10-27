@@ -77,7 +77,7 @@
 -keep class androidx.glance.appwidget.GlanceAppWidget { *; }
 -keep class androidx.glance.appwidget.AppWidgetComposerKt { *; }
 
-# Compose UI test's animation test environment links against this Compose runtime API.
-# Test-build only: keep the type for the instrumentation runner without changing release shrinking.
+# Compose UI tests load the animation/frame-clock APIs from a separately minified test APK.
+# Keep the generated Kotlin interface bridges the harness links against, only for this test variant.
+-keep class androidx.compose.**$DefaultImpls { *; }
 -keep class androidx.compose.ui.platform.InfiniteAnimationPolicy { *; }
--keep class androidx.compose.runtime.MonotonicFrameClock$DefaultImpls { *; }
