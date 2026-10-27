@@ -77,10 +77,6 @@
 -keep class androidx.glance.appwidget.GlanceAppWidget { *; }
 -keep class androidx.glance.appwidget.AppWidgetComposerKt { *; }
 
-# Compose UI tests load the animation/frame-clock APIs from a separately minified test APK.
-# Keep the generated Kotlin interface bridges the harness links against, only for this test variant.
--keep class androidx.compose.**$DefaultImpls { *; }
--keep class androidx.compose.ui.platform.InfiniteAnimationPolicy { *; }
--keep class androidx.compose.ui.platform.ViewRootForTest { *; }
--keep class androidx.compose.ui.platform.ViewRootForTest$Companion { *; }
--keep class androidx.compose.ui.platform.** { *; }
+# Compose UI tests load framework APIs from a separately minified test APK. Preserve the framework
+# surface only in this emulator-test variant so the test APK and minified app resolve the same APIs.
+-keep class androidx.compose.** { *; }
