@@ -81,3 +81,4 @@
 # Keep the generated Kotlin interface bridges the harness links against, only for this test variant.
 -keep class androidx.compose.**$DefaultImpls { *; }
 -keep class androidx.compose.ui.platform.InfiniteAnimationPolicy { *; }
+-keep class androidx.compose.ui.platform.ViewRootForTest { *; }
