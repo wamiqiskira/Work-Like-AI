@@ -47,7 +47,8 @@ object AboutContent {
     val androidCredits = listOf(
         Credit("Kotlin", "Programming language, with kotlinx.serialization and kotlinx.coroutines", "Apache 2.0", "https://kotlinlang.org"),
         Credit("Jetpack Compose and Material 3", "User interface", "Apache 2.0", "https://developer.android.com/compose"),
-        Credit("AndroidX", "Navigation, the home-screen widget (Glance) and background work", "Apache 2.0", "https://developer.android.com/jetpack/androidx"),
+        Credit("AndroidX", "Navigation, credentials, the home-screen widget (Glance) and background work", "Apache 2.0", "https://developer.android.com/jetpack/androidx"),
+        Credit("Google Identity and Play Billing", "Google sign-in and store subscriptions", "Google SDK terms", "https://developers.google.com/identity/android-credential-manager"),
         Credit("Retrofit and OkHttp", "Networking", "Apache 2.0", "https://square.github.io/retrofit/"),
         Credit("Coil", "Image loading", "Apache 2.0", "https://coil-kt.github.io/coil/"),
         Credit("commonmark-java", "Markdown", "BSD 2-Clause", "https://github.com/commonmark/commonmark-java"),

@@ -110,7 +110,9 @@ fun AppRoot(container: AppContainer, pendingDestination: MutableState<Destinatio
         SessionState.SignedOut -> {
             // Nonzero only when a session expired with changes still queued (sign-out clears them).
             val unsynced by container.pendingChanges.collectAsState()
-            LoginScreen(session = container.session, unsyncedChanges = unsynced)
+            if (container.session.serverUrl == null && unsynced == 0) {
+                LaunchedEffect(Unit) { container.session.startStandalone() }
+            } else LoginScreen(session = container.session, unsyncedChanges = unsynced)
         }
 
         is SessionState.SignedIn -> MainNav(container, pendingDestination)
@@ -152,7 +154,10 @@ private fun MainNav(container: AppContainer, pendingDestination: MutableState<De
         pendingDestination.value = null
     }
 
-    NavHost(navController = nav, startDestination = "notes") {
+    NavHost(navController = nav, startDestination = "workspace") {
+        composable("workspace") {
+            org.hyperstarit.keepitapp.work.WorkScreen(container = container, onOpenNotes = { nav.navigate("notes") })
+        }
         composable("notes") {
             NotesScreen(
                 container = container,

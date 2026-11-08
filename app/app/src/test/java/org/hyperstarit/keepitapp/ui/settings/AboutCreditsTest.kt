@@ -18,6 +18,10 @@ class AboutCreditsTest {
 
     /** Each shipped dependency, by version-catalog alias, and the credit that covers it. */
     private val covers = mapOf(
+        "androidx.credentials" to "AndroidX",
+        "androidx.credentials.play.services.auth" to "AndroidX",
+        "google.identity" to "Google Identity and Play Billing",
+        "play.billing" to "Google Identity and Play Billing",
         "androidx.compose.bom" to "Jetpack Compose and Material 3",
         "androidx.activity.compose" to "Jetpack Compose and Material 3",
         "androidx.compose.material3" to "Jetpack Compose and Material 3",

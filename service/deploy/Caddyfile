@@ -1,0 +1,8 @@
+{$WLA_DOMAIN} {
+    reverse_proxy api:8081
+    header {
+        X-Content-Type-Options nosniff
+        Strict-Transport-Security "max-age=31536000"
+    }
+    # Access logging is intentionally off: API goals, credentials and tokens are private.
+}

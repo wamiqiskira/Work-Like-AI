@@ -10,7 +10,7 @@
 
 ## Source inspected
 
-Local checkout: repository root (`D:\wamiq codes`).
+Local checkout: repository root (`D:\wamiq codes\Work Like AI`).
 Upstream: https://github.com/Richy1989/keepIT
 Starting commit: `046e8d8ca8e81c381ce92325559925eb3c0b1ead`.
 
@@ -57,6 +57,18 @@ Validate maximum depth and task count, unique IDs, valid parents and dependencie
 
 These endpoints generate drafts. Applying them is an explicit local save. Future synchronization must carry the new model through the API, Android DTOs, local storage, export/import and clients that display it; existing keepIT servers will not automatically understand it.
 
+## Account identity and monetization
+
+Google sign-in, per-account usage and paid-tier access are now first-version requirements. Use Android Credential Manager for Google identity, verify the ID token server-side, and map its stable subject to an application user. Keep a stable package identity and signing certificate so OAuth works across development builds and the Play distribution build. Basic offline note capture can remain available before sign-in; AI planning and purchases require an account.
+
+Confirmed counting unit: one successful project-plan generation or selected-task expansion is one credit. Manual tasks are unlimited, and one generated plan can contain many task items. Tier totals are Free 10/month, US$1 tier 35/month and US$5 tier 300/month; these replace rather than add to the free allowance. The implementation uses monthly subscription products; their external Play configuration is pending.
+
+The server owns user identity, entitlement and the credit ledger. Verify Play purchase tokens before granting paid entitlement and consume subscription lifecycle notifications. Reserve credits atomically before generation, finalize once on a valid draft, retain results by idempotency key for safe retry, and release reservations on definite failure. Keep app-side counters informational. Cap request size and generated output.
+
+Add an account/usage endpoint, an authenticated Google token exchange, a purchase verification endpoint and a subscription notification handler alongside the planning endpoints. Plan restore/manage/cancel flows, account isolation, privacy and account deletion. Google sign-in restores the same entitlement/usage across installations; it does not itself add notes synchronization.
+
+The product-facing credit/reset/upgrade/paywall rules and the billing reference links are in PRODUCT-PLAN.md. Finalize renewal periods and upgrade/proration behavior before configuring payment products. The US$5 tier now provides 60 credits per dollar, compared with 35 on the US$1 tier; review actual serving costs before launch.
+
 ## Cloud APK workflow prepared
 
 File: `.github/workflows/work-like-ai-apk.yml`.
@@ -65,7 +77,7 @@ This Android-only workflow runs on Android source pushes to main and can also be
 
 To run it after the source is in our GitHub repository: Actions -> **Work Like AI - test APK** -> Run workflow -> download the APK artifact after success -> extract and install the APK on the Android phone. Review the repository's Actions usage allowance before regular builds; availability and billing depend on the account and repository.
 
-This is a baseline build of keepIT, not an AI-enabled Work Like AI APK. The workflow has not yet run. For repeated development updates, configure a persistent signing key before accumulating valuable local test data: fresh runners can generate different debug keys, which prevents installing an update over an older test build. Export notes before uninstalling a test app. Production releases require our own app identity and protected release-signing setup.
+The Android SDK package issue is fixed (platforms;android-37.0), and baseline/new workspace APKs have been produced. The feature branch contains the app and service implementation; external service configuration remains pending. For repeated development updates, configure a persistent signing key before accumulating valuable local test data: fresh runners can generate different debug keys, which prevents installing an update over an older test build. Export notes before uninstalling a test app. Production releases require our own app identity and protected release-signing setup.
 
 Upstream also has existing CI/release workflows. The original release workflow publishes to the original author's Docker account and relies on their secrets; it must be adapted before use in our repository. A private repository under our account is the recommended destination for proprietary development; do not assume a public GitHub fork can be made private.
 
@@ -77,10 +89,10 @@ The repository's MIT license is verified, but that does not make every bundled d
 
 1. Establish our GitHub repository and run the baseline APK build on a hosted runner.
 2. Add the project/task hierarchy and local storage/export support.
-3. Add the DeepSeek planning service, response validation and meaningful tests with mocked provider responses.
+3. Establish stable app signing, Google sign-in, the authenticated planning service, per-account credit ledger and response validation.
 4. Add Android goal input, draft preview, apply and expand actions.
 5. Test the complete flow on the phone: generate, edit, save, restart, work offline and handle failed generation without losing data.
-6. Add our branding, persistent signing, dependency notices and commercial release configuration.
+6. Add the paid tiers, Play purchase verification, usage/paywall/restore flows, branding, account deletion, dependency notices and commercial release configuration.
 
 ## References checked
 
