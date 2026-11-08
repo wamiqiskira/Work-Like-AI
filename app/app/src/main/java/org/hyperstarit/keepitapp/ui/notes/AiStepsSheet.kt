@@ -108,6 +108,8 @@ internal fun AiStepsSheet(
         } catch (problem: Exception) {
             error = if (problem is CloudProblem && problem.code == "quota_exceeded") {
                 "You have used this month's AI credits. Open the menu → Projects → You to see plans and credits."
+            } else if (problem is CloudProblem && problem.code == "planner_unconfigured") {
+                "AI planning is being set up. Please try again once the workspace is ready."
             } else {
                 problem.message ?: "The planner could not be reached. Please try again."
             }

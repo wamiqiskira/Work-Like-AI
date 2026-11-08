@@ -123,7 +123,7 @@ internal fun PlansPanel(
         item {
             Eyebrow("Room for your next idea")
             Text("Small price.\nMore possibility.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineLarge)
-            Text("One credit plans a project or breaks down one task. Your manual notes and tasks are always unlimited.", Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("One credit breaks a note into smaller steps. Your notes and manual tasks are always unlimited.", Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         tiers.forEachIndexed { index, tier -> item {
             val name = tier.name; val credits = tier.limit; val productId = tier.productId

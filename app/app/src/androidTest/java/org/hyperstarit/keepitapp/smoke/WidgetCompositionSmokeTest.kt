@@ -98,7 +98,7 @@ class WidgetCompositionSmokeTest {
         // the data side by WidgetSnapshotTest; what this proves is that the composition ran, the
         // protobuf layout tree encoded, and every generated layout resource it names survived the
         // resource shrinker - the failure mode that leaves a widget spinning forever.
-        assertTrue("header missing from ${texts(views)}", texts(views).any { it == "keepIT" })
+        assertTrue("header missing from ${texts(views)}", texts(views).any { it == "Work Like AI" })
         assertTrue("suspiciously empty view tree: ${tree.size} views", tree.size > 3)
     }
 
@@ -108,7 +108,7 @@ class WidgetCompositionSmokeTest {
         // throw mid-composition - which would take the whole widget down, not just one row.
         seed(WidgetNote("n1", "Mystery", "", "chartreuse"))
 
-        assertTrue(texts(composeWidget()).any { it == "keepIT" })
+        assertTrue(texts(composeWidget()).any { it == "Work Like AI" })
     }
 
     @Test
@@ -120,7 +120,7 @@ class WidgetCompositionSmokeTest {
         for (theme in listOf("light", "dim", "dark", "system")) {
             appearance.edit().putString("theme", theme).commit()
             val views = composeWidget()
-            assertTrue("header missing in $theme: ${texts(views)}", texts(views).any { it == "keepIT" })
+            assertTrue("header missing in $theme: ${texts(views)}", texts(views).any { it == "Work Like AI" })
         }
     }
 
