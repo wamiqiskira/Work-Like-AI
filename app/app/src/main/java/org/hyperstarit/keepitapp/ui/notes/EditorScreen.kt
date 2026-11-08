@@ -51,7 +51,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
@@ -130,6 +132,7 @@ import org.hyperstarit.keepitapp.data.UpdateNoteDto
 import org.hyperstarit.keepitapp.data.offline.changedFields
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
+import org.hyperstarit.keepitapp.ui.theme.accentButtonColors
 import org.hyperstarit.keepitapp.ui.theme.noteSwatch
 
 /**
@@ -227,6 +230,7 @@ fun EditorScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var showReminder by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
+    var showAiSteps by remember { mutableStateOf(false) }
     // The row whose text field should grab focus next (a just-added checklist item).
     var focusTargetLocalId by remember { mutableStateOf<Long?>(null) }
     // The new row being typed into: the one row a ticked one is offered for. Typing sets it, not
@@ -462,6 +466,68 @@ fun EditorScreen(
             persist()
             onDone()
         }
+    }
+
+    /**
+     * Adds a plan's steps to the open note as checklist rows. A text note becomes a checklist
+     * first — its lines become items — because a note holds one text whichever way it is shown.
+     */
+    suspend fun addStepsToNote(steps: List<String>) {
+        if (steps.isEmpty()) return
+        persist()
+        if (type == NoteTypes.TEXT) {
+            val converted = checklistFromText(body.text)
+            if (converted == null) {
+                snackbarHostState.showSnackbar(
+                    "This note has lines too long for a checklist. Save the steps as a separate note instead.",
+                )
+                return
+            }
+            items.clear()
+            converted.forEach { items.add(EditableItem(null, it.text, it.isChecked)) }
+            body = TextFieldValue("")
+            type = NoteTypes.CHECKLIST
+        }
+        val room = (NoteLimits.CHECKLIST_ITEMS - items.size).coerceAtLeast(0)
+        steps.take(room).forEach { step ->
+            items.add(
+                EditableItem(
+                    id = null,
+                    text = NoteLimits.cut(step.trim(), NoteLimits.CHECKLIST_ITEM_TEXT),
+                    isChecked = false,
+                ),
+            )
+        }
+        persist()
+        snackbarHostState.showSnackbar(
+            if (steps.size > room) "Added the first $room steps; this checklist is now full."
+            else "Steps added to this note.",
+        )
+    }
+
+    /** Saves a plan's steps as their own checklist note, leaving this note untouched. */
+    suspend fun saveStepsAsNote(planTitle: String, steps: List<String>) {
+        if (steps.isEmpty()) return
+        persist()
+        val base = title.trim().ifBlank { planTitle.trim().ifBlank { "Note" } }
+        val newTitle = "$base — steps".take(NoteLimits.TITLE)
+        val checklist = steps.take(NoteLimits.CHECKLIST_ITEMS).mapIndexed { index, step ->
+            ChecklistItemDto(
+                text = NoteLimits.cut(step.trim(), NoteLimits.CHECKLIST_ITEM_TEXT),
+                isChecked = false,
+                order = index,
+            )
+        }
+        repo.create(
+            CreateNoteDto(
+                type = NoteTypes.CHECKLIST,
+                title = newTitle,
+                checklistItems = checklist,
+                color = color,
+                listIds = listIds.toList().ifEmpty { null },
+            ),
+        )
+        snackbarHostState.showSnackbar("Saved “$newTitle” as a new note.")
     }
 
     /**
@@ -1067,6 +1133,31 @@ fun EditorScreen(
                 }
             }
 
+            val currentNote = note
+            if (canEdit && currentNote != null && !currentNote.isTrashed) {
+                Spacer(modifier = Modifier.size(20.dp))
+                Button(
+                    onClick = { showAiSteps = true },
+                    colors = accentButtonColors(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Break into smaller steps")
+                }
+                Text(
+                    text = "AI can turn this note into bite-sized steps you can tick off.",
+                    color = KeepItColors.TextFaint,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
             Spacer(modifier = Modifier.size(48.dp))
         }
     }
@@ -1126,6 +1217,27 @@ fun EditorScreen(
             selected = color,
             onPick = { color = it },
             onDismiss = { showColorSheet = false },
+        )
+    }
+
+    if (canEdit && showAiSteps && note != null) {
+        AiStepsSheet(
+            container = container,
+            sourceTitle = title,
+            sourceText = if (type == NoteTypes.CHECKLIST) {
+                textFromChecklist(items.map { it.text })
+            } else {
+                body.text
+            },
+            onAddToNote = { _, steps ->
+                showAiSteps = false
+                scope.launch { addStepsToNote(steps) }
+            },
+            onSaveAsNote = { planTitle, steps ->
+                showAiSteps = false
+                scope.launch { saveStepsAsNote(planTitle, steps) }
+            },
+            onDismiss = { showAiSteps = false },
         )
     }
 }

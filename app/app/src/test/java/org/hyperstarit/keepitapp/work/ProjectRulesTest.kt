@@ -42,4 +42,14 @@ class ProjectRulesTest {
         assertThrows(IllegalArgumentException::class.java) { ProjectRules.validate(WorkProject(title = "Broken", tasks = listOf(WorkTask("a", "b", "A"), WorkTask("b", "a", "B")))) }
         assertThrows(IllegalArgumentException::class.java) { ProjectRules.validate(WorkProject(title = "Broken", tasks = listOf(WorkTask("a", "missing", "A")))) }
     }
+
+    @Test fun `a plan becomes ordered, non-blank checklist steps`() {
+        val draft = PlanDraft("A plan", tasks = listOf(
+            WorkTask("root", title = "Prepare", order = 0),
+            WorkTask("child", parentId = "root", title = "  Write a brief  ", order = 1),
+            WorkTask("leaf", title = " ", order = 2),
+            WorkTask("last", title = "Share the plan", order = 3),
+        ))
+        assertEquals(listOf("Prepare", "Write a brief", "Share the plan"), stepsFromPlan(draft))
+    }
 }

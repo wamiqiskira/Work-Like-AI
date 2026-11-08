@@ -105,6 +105,18 @@ class PlanningClient(context: Context) {
     fun savedDraft(): SavedDraft? = prefs.getString("savedDraft", null)?.let { runCatching { json.decodeFromString<SavedDraft>(it) }.getOrNull() }
     fun updateDraft(draft: SavedDraft) { prefs.edit().putString("savedDraft", json.encodeToString(draft)).apply() }
     fun clearDraft() { prefs.edit().remove("savedDraft").remove("pendingGeneration").apply() }
+    /**
+     * One planning call for a note, with no workspace draft left behind. A note's breakdown is
+     * applied at once, so there is nothing to recover later — unlike [generate], whose draft the
+     * workspace screen keeps across restarts.
+     */
+    suspend fun plan(goal: String, context: String): PlanDraft {
+        val request = PendingGeneration(UUID.randomUUID().toString(), "project", goal, context)
+        val generation = json.decodeFromString<Generation>(call("/v1/planning", "POST", json.encodeToString(request)))
+        _account.value = _account.value?.copy(usage = generation.usage)
+        return generation.draft
+    }
+
     suspend fun generate(mode: String, goal: String, context: String, projectId: String? = null, parentId: String? = null): PlanDraft {
         val old = prefs.getString("pendingGeneration", null)?.let { runCatching { json.decodeFromString<PendingGeneration>(it) }.getOrNull() }
         val pending = old?.takeIf { it.mode == mode && it.goal == goal && it.context == context && it.projectId == projectId && it.parentId == parentId }

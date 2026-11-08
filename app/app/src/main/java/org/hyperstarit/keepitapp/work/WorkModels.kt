@@ -32,6 +32,14 @@ data class ProjectArchive(val schemaVersion: Int = 1, val projects: List<WorkPro
 
 data class TaskRow(val task: WorkTask, val depth: Int, val hasChildren: Boolean)
 
+/**
+ * A generated plan as bite-sized checklist rows, in the order the plan shows them. Milestones and
+ * their steps are all kept: a milestone is still something to tick off, and dropping it would lose
+ * the structure the model was asked for.
+ */
+fun stepsFromPlan(draft: PlanDraft): List<String> =
+    ProjectRules.rows(draft.tasks).map { it.task.title.trim() }.filter { it.isNotEmpty() }
+
 /** Pure project rules shared by the local database and UI, without Android dependencies. */
 object ProjectRules {
     val statuses = listOf("todo", "in_progress", "blocked", "done")

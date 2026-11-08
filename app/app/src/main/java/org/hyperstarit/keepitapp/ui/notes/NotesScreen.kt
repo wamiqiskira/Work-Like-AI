@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Star as StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -144,6 +145,7 @@ fun NotesScreen(
     onCompose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenProjects: () -> Unit,
 ) {
     val repo = container.notesRepo
     val scope = rememberCoroutineScope()
@@ -275,7 +277,7 @@ fun NotesScreen(
                 // footer off the bottom of the sheet.
                 Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "keepIT",
+                        text = "Work Like AI",
                         color = KeepItColors.AccentInk,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 22.sp,
@@ -389,6 +391,22 @@ fun NotesScreen(
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 8.dp),
                         color = KeepItColors.BorderSubtle,
+                    )
+                    NavigationDrawerItem(
+                        icon = {
+                            Icon(
+                                Icons.Outlined.AccountTree,
+                                contentDescription = null,
+                                tint = KeepItColors.TextMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        label = { Text("Projects") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenProjects()
+                        },
                     )
                     // The inbox is the server's (share invites, server-fired reminders); standalone
                     // reminders post straight to the system tray instead.

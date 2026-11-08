@@ -154,9 +154,10 @@ private fun MainNav(container: AppContainer, pendingDestination: MutableState<De
         pendingDestination.value = null
     }
 
-    NavHost(navController = nav, startDestination = "workspace") {
+    // Notes are the app: the workspace is a secondary screen opened from the notes drawer.
+    NavHost(navController = nav, startDestination = "notes") {
         composable("workspace") {
-            org.hyperstarit.keepitapp.work.WorkScreen(container = container, onOpenNotes = { nav.navigate("notes") })
+            org.hyperstarit.keepitapp.work.WorkScreen(container = container, onOpenNotes = { nav.popBackStack("notes", false) })
         }
         composable("notes") {
             NotesScreen(
@@ -165,6 +166,7 @@ private fun MainNav(container: AppContainer, pendingDestination: MutableState<De
                 onCompose = { nav.navigate("editor") },
                 onOpenSettings = { nav.navigate(SettingsRoutes.MAIN) },
                 onOpenNotifications = { nav.navigate("notifications") },
+                onOpenProjects = { nav.navigate("workspace") },
             )
         }
         composable(SettingsRoutes.MAIN) {

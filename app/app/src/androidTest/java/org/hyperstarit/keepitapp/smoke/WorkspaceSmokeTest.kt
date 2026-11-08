@@ -30,6 +30,14 @@ class WorkspaceSmokeTest {
     private inline fun <T> Bitmap.useBitmap(block: (Bitmap) -> T): T = try { block(this) } finally { recycle() }
 
     @Test fun create_edit_and_reopen_a_project() {
+        // Notes are the app's home now; the workspace lives behind the drawer's Projects entry.
+        compose.waitUntil(15000) {
+            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isNotEmpty()
+        }
+        screenshot("notes-home")
+        compose.onNodeWithContentDescription("Menu").performClick()
+        waitFor("Projects")
+        compose.onNodeWithText("Projects").performClick()
         waitFor("Start a project")
         screenshot("home-dark")
         compose.onNodeWithText("You").performClick()
