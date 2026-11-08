@@ -69,7 +69,8 @@ class WorkspaceSmokeTest {
         compose.onNodeWithText("Explore plans").performScrollTo().performClick()
         waitFor("Small price.\nMore possibility.")
         screenshot("plans")
-        compose.onNodeWithText("300").performScrollTo()
+        // The tiers are lazy list items, so the Pro card is not composed until scrolled to.
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("300"))
         screenshot("pro-plan")
     }
 }
