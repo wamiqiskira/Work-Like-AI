@@ -117,6 +117,8 @@ internal fun EditorToolbar(
     /** The note has a colour of its own, which lights up the palette button. */
     hasColor: Boolean,
     recording: Boolean,
+    /** Show the voice-memo shortcut; the editor puts dictation in its own floating button. */
+    showRecordButton: Boolean = true,
     onAdd: () -> Unit,
     onAddItem: () -> Unit,
     onColor: () -> Unit,
@@ -215,13 +217,15 @@ internal fun EditorToolbar(
                         )
                         // Voice notes are Android's alone (browsers cannot record over the plain
                         // http a LAN server often is), so the microphone stays one tap away.
-                        ToolButton(
-                            icon = if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
-                            label = if (recording) "Stop recording" else "Record a voice note",
-                            active = recording,
-                            activeColor = MaterialTheme.colorScheme.error,
-                            onClick = onToggleRecording,
-                        )
+                        if (showRecordButton) {
+                            ToolButton(
+                                icon = if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
+                                label = if (recording) "Stop recording" else "Record a voice note",
+                                active = recording,
+                                activeColor = MaterialTheme.colorScheme.error,
+                                onClick = onToggleRecording,
+                            )
+                        }
                     }
                 }
             }

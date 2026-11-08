@@ -29,15 +29,18 @@ class WorkspaceSmokeTest {
     }
     private inline fun <T> Bitmap.useBitmap(block: (Bitmap) -> T): T = try { block(this) } finally { recycle() }
 
+    @Test fun composer_floats_break_down_and_dictation() {
+        waitFor("Start a new note")
+        compose.onNodeWithText("Start a new note").performClick()
+        compose.onNodeWithContentDescription("Dictate a note").assertExists()
+        compose.onNodeWithText("Title").performTextInput("Plan the week")
+        compose.onNodeWithContentDescription("Break into smaller steps").assertExists()
+        compose.onNodeWithContentDescription("Save and close").performClick()
+        waitFor("Start a project")
+    }
+
     @Test fun create_edit_and_reopen_a_project() {
-        // Notes are the app's home now; the workspace lives behind the drawer's Projects entry.
-        compose.waitUntil(15000) {
-            compose.onAllNodesWithContentDescription("Menu").fetchSemanticsNodes().isNotEmpty()
-        }
-        screenshot("notes-home")
-        compose.onNodeWithContentDescription("Menu").performClick()
-        waitFor("Projects")
-        compose.onNodeWithText("Projects").performClick()
+        // Projects are the app's home; notes live in the bottom bar's Device notes tab.
         waitFor("Start a project")
         screenshot("home-dark")
         compose.onNodeWithText("You").performClick()

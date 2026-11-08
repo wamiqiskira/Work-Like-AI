@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.hyperstarit.keepitapp.data.ChecklistItemDto
+import org.hyperstarit.keepitapp.data.NoteDto
 
 @Composable
 internal fun Eyebrow(text: String, modifier: Modifier = Modifier) {
@@ -68,20 +71,48 @@ internal fun ProjectCard(project: WorkProject, onClick: () -> Unit) {
 
 @Composable
 internal fun ProjectHome(
-    projects: List<WorkProject>, userName: String?, query: String, onQuery: (String) -> Unit,
-    onNew: () -> Unit, onOpen: (WorkProject) -> Unit, modifier: Modifier = Modifier,
+    projects: List<WorkProject>, nextSteps: List<Pair<NoteDto, ChecklistItemDto>>, userName: String?,
+    query: String, onQuery: (String) -> Unit, onNewNote: () -> Unit, onNew: () -> Unit,
+    onOpen: (WorkProject) -> Unit, onOpenNote: (String) -> Unit,
+    onCompleteNext: (NoteDto, ChecklistItemDto) -> Unit, modifier: Modifier = Modifier,
 ) {
     val filtered = projects.filter { query.isBlank() || it.title.contains(query, true) || it.goal.contains(query, true) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Eyebrow(if (userName == null) "A little structure" else "Hello, ${userName.substringBefore(' ')}")
-                Text("Projects", style = MaterialTheme.typography.headlineLarge)
-                Text("Small steps for the things you're working on.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onNew, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Eyebrow(if (userName == null) "A little structure. A lot more space." else "A fresh perspective, ${userName.substringBefore(' ')}.")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Big ideas.\nSmall steps.", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
+                    PlanIllustration(Modifier.width(115.dp).height(125.dp))
+                }
+                Text("Write a note, then let AI turn it into smaller steps.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onNewNote, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Outlined.EditNote, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Start a new note")
+                }
+                OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(16.dp)) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Start a project")
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        if (nextSteps.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Next steps", style = MaterialTheme.typography.titleLarge)
+                    Text("The next thing from each of your notes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(nextSteps, key = { "${it.first.id}:${it.second.id}" }) { (note, step) ->
+                        NextStepCard(
+                            note = note,
+                            step = step,
+                            onOpen = { onOpenNote(note.id) },
+                            onComplete = { onCompleteNext(note, step) },
+                        )
+                    }
+                }
             }
         }
         item {
@@ -103,6 +134,41 @@ internal fun ProjectHome(
         }
         items(filtered, key = { it.id }) { ProjectCard(it) { onOpen(it) } }
         item { Text("A clear next step is enough for today.", Modifier.padding(vertical = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** One note's next unfinished checklist item: complete it here without opening the note. */
+@Composable
+private fun NextStepCard(note: NoteDto, step: ChecklistItemDto, onOpen: () -> Unit, onComplete: () -> Unit) {
+    Surface(
+        modifier = Modifier.width(265.dp).heightIn(min = 96.dp).clickable(onClick = onOpen),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f)),
+    ) {
+        Row(Modifier.padding(start = 8.dp, end = 16.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = false,
+                onCheckedChange = { onComplete() },
+                modifier = Modifier.semantics { contentDescription = "Complete ${step.text}" },
+            )
+            Column(Modifier.padding(start = 4.dp)) {
+                Text(
+                    note.title?.takeIf { it.isNotBlank() } ?: "Untitled note",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    step.text,
+                    Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

@@ -18,7 +18,7 @@ For AWS, start with a Linux Lightsail **instance** or an EC2 instance with persi
 2. Allocate a stable IP and point an API hostname you control at it, for example `api.your-domain.com`.
 3. Clone your private Work Like AI repository on the instance using your chosen read-only access method. Check out the implementation branch while testing.
 4. In `service/`, copy `.env.example` to `.env`. Keep the file private and outside Git. Set `WLA_DOMAIN` to the API hostname, without `https://`.
-5. Set `GOOGLE_CLIENT_ID` and `DEEPSEEK_API_KEY` as described below. Leave Play settings blank until the payment products exist.
+5. Set `GOOGLE_CLIENT_ID`, `DEEPSEEK_API_KEY` and `DEEPGRAM_API_KEY` as described below. Leave Play settings blank until the payment products exist.
 6. From `service/deploy/`, run:
 
 ```sh
@@ -55,6 +55,12 @@ Only basic Google identity is requested. There is no Gmail, Drive or Calendar pe
 ## DeepSeek
 
 Set `DEEPSEEK_API_KEY` in the server's private environment and keep `DEEPSEEK_MODEL=deepseek-flash`. Never put the key into a Gradle property, APK, GitHub public variable or source file. Restart the service after changing configuration.
+
+## Voice notes (Deepgram)
+
+The note editor's microphone turns speech into text. The APK records AAC audio and uploads it to `POST /v1/transcribe`; the service forwards it to Deepgram's prerecorded API, so the key never ships inside the app. Set `DEEPGRAM_API_KEY` in the server's private environment (the same `.env` file) and keep `DEEPGRAM_MODEL=nova-3`. Optionally set `DEEPGRAM_LANGUAGE=en` (or another Deepgram language code). Restart the service; `/v1/config` then reports `voiceEnabled: true`.
+
+A signed-in Google session is required, matching the AI breakdown. The first microphone tap opens Google sign-in when there is no session. Without a configured key or a connected workspace, the editor explains what is missing instead of recording.
 
 The service limits each generation's input and output, validates the hierarchy and assigns final task IDs itself. It reserves one account credit before calling the model and finalizes the charge only after a valid draft is persisted. A failed generation releases the credit. A repeated request ID can recover the same result without another charge. The app preserves its pending request and a returned draft across process restarts.
 

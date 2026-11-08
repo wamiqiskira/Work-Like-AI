@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import { OAuth2Client, GoogleAuth } from 'google-auth-library';
 import { PLANS, Problem, hash } from './store.js';
 import { validateInput } from './planner.js';
+import { audioType, deepgramTranscriber } from './transcriber.js';
 
 function reply(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -70,7 +71,7 @@ export function playVerifier(config) {
   };
 }
 
-export function createApp({ store, config, planner, verifyGoogle = googleVerifier(config.googleClientId), verifyPlay = playVerifier(config) }) {
+export function createApp({ store, config, planner, transcribe = deepgramTranscriber({ apiKey: config.deepgramKey, model: config.deepgramModel, language: config.deepgramLanguage }), verifyGoogle = googleVerifier(config.googleClientId), verifyPlay = playVerifier(config) }) {
   const rates = new Map();
   const google = new OAuth2Client();
   function rate(key, limit, interval = 60_000) {
@@ -100,6 +101,7 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
       if (req.method === 'GET' && path === '/health') return reply(res, 200, { status: 'ok' });
       if (req.method === 'GET' && path === '/v1/config') return reply(res, 200, {
         googleClientId: config.googleClientId || '', planningEnabled: Boolean(config.deepSeekKey),
+        voiceEnabled: Boolean(config.deepgramKey),
         billingEnabled: Boolean(config.playPackage), plans: PLANS.map(plan => ({ ...plan, productId: plan.id === 'free' ? '' : plan.id === 'starter' ? config.starterProduct : config.proProduct })),
       });
       if (req.method === 'POST' && path === '/v1/auth/challenge') {
@@ -154,8 +156,23 @@ export function createApp({ store, config, planner, verifyGoogle = googleVerifie
         await verified.acknowledge?.();
         return reply(res, 200, { usage: store.usage(user.id) });
       }
-      if (req.method === 'POST' && path === '/v1/planning') {
-        rate(`planning:${user.id}`, 8);
+      if (req.method === 'POST' && path === '/v1/transcribe') {
+        rate(`voice:${user.id}`, 12);
+        if (!config.deepgramKey) throw new Problem(503, 'voice_unconfigured', 'Voice notes are being set up.');
+        const type = audioType(req.headers['content-type']);
+        let size = 0; const chunks = [];
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 8_388_608) throw new Problem(413, 'recording_too_large', 'That recording is too long. Try a shorter one.');
+          chunks.push(chunk);
+        }
+        const audio = Buffer.concat(chunks);
+        if (audio.length < 128) throw new Problem(400, 'recording_empty', 'That recording was empty. Please try again.');
+        const text = await transcribe(audio, type);
+        if (!text) throw new Problem(422, 'no_speech', 'I could not hear any words. Please try again.');
+        return reply(res, 200, { text });
+      }
+      if (req.method === 'POST' && path === '/v1/planning') {        rate(`planning:${user.id}`, 8);
         const body = await json(req);
         const input = validateInput(body);
         if (!config.deepSeekKey) throw new Problem(503, 'planner_unconfigured', 'AI planning is being configured. Your manual projects are available.');

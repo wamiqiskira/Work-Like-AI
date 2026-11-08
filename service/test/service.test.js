@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store, Problem, hash } from '../src/store.js';
 import { validateDraft, deepSeekPlanner } from '../src/planner.js';
+import { deepgramTranscriber } from '../src/transcriber.js';
 import { createApp } from '../src/app.js';
 
 const identity = { sub: 'google-subject', email: 'person@example.test', name: 'A person' };
@@ -169,6 +170,54 @@ test('paid receipts are linked to the app account before acknowledgement', async
     matching = true; const verified = await receipt();
     assert.equal(verified.status, 200); assert.equal(ack, 1);
     assert.equal((await verified.json()).usage.limit, 300);
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});
+
+test('Deepgram receives the private key and its transcript is bounded', async () => {
+  const transcribe = deepgramTranscriber({ apiKey: 'test-key', model: 'nova-3', language: 'en' }, async (url, options) => {
+    assert(url.startsWith('https://api.deepgram.com/v1/listen?'));
+    assert(url.includes('model=nova-3'));
+    assert.equal(options.headers.Authorization, 'Token test-key');
+    assert.equal(options.headers['Content-Type'], 'audio/mp4');
+    return new Response(JSON.stringify({ results: { channels: [{ alternatives: [{ transcript: '  Speak this  ' }] }] } }));
+  });
+  assert.equal(await transcribe(Buffer.from('audio'), 'audio/mp4'), 'Speak this');
+});
+
+test('voice uploads need a session, audio content and a configured key', async () => {
+  const store = new Store(':memory:'); const session = user(store); let heard = null;
+  const server = createApp({ store, config: { deepgramKey: 'test-key' },
+    transcribe: async audio => { heard = audio.toString(); return 'A spoken note'; } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const upload = (type, token) => fetch(root + '/v1/transcribe', {
+    method: 'POST', body: Buffer.alloc(200, 1),
+    headers: { 'Content-Type': type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  try {
+    const config = await (await fetch(root + '/v1/config')).json();
+    assert.equal(config.voiceEnabled, true);
+    assert.equal((await upload('audio/mp4')).status, 401);
+    assert.equal((await upload('text/plain', session.token)).status, 415);
+    const ok = await upload('audio/mp4', session.token);
+    assert.equal(ok.status, 200); assert.equal((await ok.json()).text, 'A spoken note');
+    assert(heard);
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});
+
+test('a deployment without a Deepgram key explains that voice notes are not ready', async () => {
+  const store = new Store(':memory:'); const session = user(store);
+  const server = createApp({ store, config: {}, transcribe: async () => 'unused' });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await (await fetch(root + '/v1/config')).json()).voiceEnabled, false);
+    const response = await fetch(root + '/v1/transcribe', {
+      method: 'POST', body: Buffer.alloc(200, 1),
+      headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'audio/mp4' },
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, 'voice_unconfigured');
   } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
 });
 

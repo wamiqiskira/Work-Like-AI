@@ -28,17 +28,39 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hyperstarit.keepitapp.AppContainer
 import org.hyperstarit.keepitapp.R
+import org.hyperstarit.keepitapp.data.ChecklistItemDto
+import org.hyperstarit.keepitapp.data.NoteDto
+import org.hyperstarit.keepitapp.data.NoteFields
+import org.hyperstarit.keepitapp.data.NoteTypes
 import org.hyperstarit.keepitapp.data.ThemePref
+import org.hyperstarit.keepitapp.data.UpdateNoteDto
 
 /** Project-first workspace. All persistence and networking go through app-scoped repositories. */
 @Composable
-fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
+fun WorkScreen(
+    container: AppContainer,
+    onOpenNotes: () -> Unit,
+    onComposeNote: () -> Unit,
+    onOpenNote: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("worklikeai_ui", Context.MODE_PRIVATE) }
     val store = container.projects
     val cloud = container.planning
     val projects by store.projects.collectAsState()
+    val notes by container.notesRepo.allNotes.collectAsState()
+    val nextSteps = remember(notes) {
+        notes.asSequence()
+            .filter { !it.isTrashed && !it.isArchived && it.canEdit && it.type == NoteTypes.CHECKLIST }
+            .mapNotNull { note ->
+                note.checklistItems.sortedBy { it.order }
+                    .firstOrNull { !it.isChecked && it.text.isNotBlank() }
+                    ?.let { step -> note to step }
+            }
+            .sortedByDescending { it.first.updatedAtUtc }
+            .toList()
+    }
     val session by cloud.session.collectAsState()
     val account by cloud.account.collectAsState()
     val config by cloud.config.collectAsState()
@@ -148,7 +170,7 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                     NavigationBarItem(selected = page == "projects", onClick = { page = "projects"; selectedId = null }, icon = { Icon(Icons.Outlined.AccountTree, null) }, label = { Text("Projects") })
-                    NavigationBarItem(selected = false, onClick = onOpenNotes, icon = { Icon(Icons.Outlined.Description, null) }, label = { Text("Notes") })
+                    NavigationBarItem(selected = false, onClick = onOpenNotes, icon = { Icon(Icons.Outlined.Description, null) }, label = { Text("Device notes") })
                     NavigationBarItem(selected = page in listOf("account", "plans"), onClick = { page = "account"; selectedId = null }, icon = { Icon(Icons.Outlined.PersonOutline, null) }, label = { Text("You") })
                 }
             },
@@ -172,7 +194,31 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
                     "plans" -> PlansPanel(account, config.billingEnabled, products, config.plans,
                         onChoose = { product -> context.activity()?.let { container.subscriptions.purchase(it, product) } },
                         onSignIn = { page = "account" }, onRestore = { container.subscriptions.restore() })
-                    else -> ProjectHome(projects, session?.user?.name, query, { query = it }, onNew = { showBrief = true }, onOpen = { selectedId = it.id; collapsed = emptySet() })
+                    else -> ProjectHome(
+                        projects = projects,
+                        nextSteps = nextSteps,
+                        userName = session?.user?.name,
+                        query = query,
+                        onQuery = { query = it },
+                        onNewNote = onComposeNote,
+                        onNew = { showBrief = true },
+                        onOpen = { selectedId = it.id; collapsed = emptySet() },
+                        onOpenNote = onOpenNote,
+                        onCompleteNext = { note: NoteDto, step: ChecklistItemDto ->
+                            action {
+                                container.notesRepo.update(
+                                    note.id,
+                                    UpdateNoteDto(
+                                        type = note.type,
+                                        checklistItems = note.checklistItems.map {
+                                            if (it.id == step.id) it.copy(isChecked = true) else it
+                                        },
+                                    ),
+                                    fields = listOf(NoteFields.CHECKLIST_ITEMS),
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }

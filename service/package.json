@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.js",
     "test": "node --test test/*.test.js",
-    "check": "node --check src/index.js && node --check src/app.js && node --check src/store.js && node --check src/planner.js"
+    "check": "node --check src/index.js && node --check src/app.js && node --check src/store.js && node --check src/planner.js && node --check src/transcriber.js"
   },
   "dependencies": { "google-auth-library": "^10.0.0" }
 }

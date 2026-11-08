@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 @Serializable data class WorkUser(val id: String, val name: String, val email: String)
 @Serializable data class Usage(val plan: String = "free", val limit: Int = 10, val used: Int = 0, val remaining: Int = 10, val resetsAt: Long = 0)
 @Serializable data class CloudPlan(val id: String, val name: String, val limit: Int, val usdMonthly: Int, val productId: String = "")
-@Serializable data class CloudConfig(val googleClientId: String = "", val planningEnabled: Boolean = false, val billingEnabled: Boolean = false, val plans: List<CloudPlan> = emptyList())
+@Serializable data class CloudConfig(val googleClientId: String = "", val planningEnabled: Boolean = false, val voiceEnabled: Boolean = false, val billingEnabled: Boolean = false, val plans: List<CloudPlan> = emptyList())
 @Serializable data class WorkSession(val token: String, val expiresAt: Long, val user: WorkUser)
 @Serializable data class AccountInfo(val user: WorkUser, val usage: Usage, val billingAccountId: String)
 @Serializable data class Generation(val draft: PlanDraft, val usage: Usage)
@@ -117,8 +117,36 @@ class PlanningClient(context: Context) {
         return generation.draft
     }
 
-    suspend fun generate(mode: String, goal: String, context: String, projectId: String? = null, parentId: String? = null): PlanDraft {
-        val old = prefs.getString("pendingGeneration", null)?.let { runCatching { json.decodeFromString<PendingGeneration>(it) }.getOrNull() }
+    /**
+     * Uploads a finished recording for speech-to-text. The Deepgram key lives on the service, not
+     * in the APK: anyone can unpack an APK, so a key shipped here would not stay private.
+     */
+    suspend fun transcribe(file: File): String = withContext(Dispatchers.IO) {
+        val token = session.value?.token
+            ?: throw CloudProblem("signed_out", "Sign in with Google to turn speech into text.")
+        if (baseUrl.isBlank()) throw CloudProblem("cloud_unconfigured", "Connect your workspace to use voice notes.")
+        if (file.length() > 8_000_000L) throw CloudProblem("recording_too_large", "That recording is too long. Try a shorter one.")
+        val request = Request.Builder()
+            .url(baseUrl + "/v1/transcribe")
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .post(file.readBytes().toRequestBody("audio/mp4".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val error = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonObject }.getOrNull()
+                if (response.code == 401) clearSession()
+                throw CloudProblem(
+                    error?.get("code")?.jsonPrimitive?.content ?: "transcription_failed",
+                    error?.get("message")?.jsonPrimitive?.content ?: "That recording could not be transcribed. Please try again.",
+                )
+            }
+            json.parseToJsonElement(text).jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
+        }
+    }
+
+    suspend fun generate(mode: String, goal: String, context: String, projectId: String? = null, parentId: String? = null): PlanDraft {        val old = prefs.getString("pendingGeneration", null)?.let { runCatching { json.decodeFromString<PendingGeneration>(it) }.getOrNull() }
         val pending = old?.takeIf { it.mode == mode && it.goal == goal && it.context == context && it.projectId == projectId && it.parentId == parentId }
             ?: PendingGeneration(UUID.randomUUID().toString(), mode, goal, context, projectId, parentId)
         prefs.edit().putString("pendingGeneration", json.encodeToString(pending)).apply()
