@@ -2,8 +2,6 @@ package org.hyperstarit.keepitapp.ui.notes
 
 import android.net.Uri
 import android.Manifest
-import android.app.Activity
-import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,10 +65,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
@@ -140,7 +136,6 @@ import org.hyperstarit.keepitapp.data.offline.changedFields
 import org.hyperstarit.keepitapp.ui.theme.KeepItColors
 import org.hyperstarit.keepitapp.ui.theme.LocalKeepItPalette
 import org.hyperstarit.keepitapp.ui.theme.noteSwatch
-import org.hyperstarit.keepitapp.work.signInWithGoogle
 
 /**
  * A checklist row being edited. `id` is kept so the server reconciles instead of recreating;
@@ -571,6 +566,10 @@ fun EditorScreen(
     val recorder = remember { AudioRecorder(context) }
     var recordingSince by remember { mutableStateOf<Long?>(null) }
     var recordingElapsed by remember { mutableIntStateOf(0) }
+    var transcribing by remember { mutableStateOf(false) }
+    val cloudConfig by container.planning.config.collectAsState()
+    val cloudSession by container.planning.session.collectAsState()
+    val canTranscribe = container.planning.baseUrl.isNotBlank() && cloudSession != null && cloudConfig.voiceEnabled
 
     // A timer while recording: the one thing that tells the user the microphone is actually live.
     LaunchedEffect(recordingSince) {
@@ -581,22 +580,42 @@ fun EditorScreen(
         }
     }
 
-    fun attachRecording(file: java.io.File) {
-        scope.launch {
-            attachIntent += 1
-            persist()
-            val id = note?.id
-            if (id == null) {
-                attachIntent = 0
-                file.delete()
-                return@launch
-            }
-            val ok = repo.attachMedia(context, id, Uri.fromFile(file), MediaKinds.AUDIO)
+    /**
+     * Stages a finished recording and attaches it exactly as a picked image is attached. The cloud
+     * copy is best effort: a voice note recorded offline, or before transcriber setup, still saves.
+     */
+    suspend fun attachRecording(file: File) {
+        attachIntent += 1
+        persist()
+        val id = note?.id
+        if (id == null) {
             attachIntent = 0
-            // The staged copy is the one that matters from here; this was only the scratch file.
             file.delete()
-            if (!ok) snackbarHostState.showSnackbar("Couldn't save that recording.")
+            return
         }
+        val ok = repo.attachMedia(context, id, Uri.fromFile(file), MediaKinds.AUDIO)
+        attachIntent = 0
+        // The staged copy is the one that matters from here; this was only the scratch file.
+        file.delete()
+        if (!ok) snackbarHostState.showSnackbar("Couldn't save that recording.")
+    }
+
+    /** Puts a transcript where dictation belongs: the body of a text note, or a new checklist row. */
+    fun appendTranscript(text: String) {
+        if (text.isBlank()) return
+        if (type == NoteTypes.CHECKLIST) {
+            if (items.size >= NoteLimits.CHECKLIST_ITEMS) {
+                scope.launch { snackbarHostState.showSnackbar("This list is full. The voice note is still attached.") }
+                return
+            }
+            val row = EditableItem(null, text, false, addedHere = true)
+            items.add(row)
+            focusTargetLocalId = row.localId
+            return
+        }
+        val separator = if (body.text.isBlank() || body.text.endsWith("\n")) "" else "\n"
+        val merged = body.text + separator + text
+        body = TextFieldValue(merged, TextRange(merged.length))
     }
 
     fun stopRecording(keep: Boolean) {
@@ -607,7 +626,43 @@ fun EditorScreen(
             scope.launch { snackbarHostState.showSnackbar("That recording was too short.") }
             return
         }
-        file?.let(::attachRecording)
+        if (file == null) return
+        // Attach first so leaving the editor mid-transcript can never lose the memo. Speech-to-text
+        // works on a second copy; the memo itself is kept even when transcription is unavailable.
+        scope.launch {
+            transcribing = canTranscribe
+            val audio = if (canTranscribe) {
+                runCatching {
+                    File(context.cacheDir, "transcript-${UUID.randomUUID()}.m4a").also { file.copyTo(it, overwrite = true) }
+                }.getOrNull()
+            } else {
+                null
+            }
+            try {
+                try {
+                    attachRecording(file)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    snackbarHostState.showSnackbar(error.message ?: "Couldn't save that recording.")
+                }
+                if (audio != null) {
+                    try {
+                        appendTranscript(container.planning.transcribe(audio))
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        snackbarHostState.showSnackbar(
+                            error.message ?: "That recording could not be transcribed. The voice note was still saved.",
+                        )
+                    }
+                }
+            } finally {
+                transcribing = false
+                audio?.delete()
+                file.delete()
+            }
+        }
     }
 
     fun beginRecording() {
@@ -640,124 +695,9 @@ fun EditorScreen(
         if (granted) beginRecording() else askForMic.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    // ---- voice dictation ----
-    // A second recorder, separate from the voice-memo one above: dictation turns speech into the
-    // note's text and deletes its scratch file, whereas a voice memo is kept as an attachment.
-    val dictationRecorder = remember { AudioRecorder(context) }
-    var dictationSince by remember { mutableStateOf<Long?>(null) }
-    var dictationElapsed by remember { mutableIntStateOf(0) }
-    var transcribing by remember { mutableStateOf(false) }
-
-    LaunchedEffect(dictationSince) {
-        val startedAt = dictationSince ?: return@LaunchedEffect
-        while (true) {
-            dictationElapsed = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
-            delay(250)
-        }
-    }
-
-    fun appendTranscript(text: String) {
-        if (text.isBlank()) return
-        if (type == NoteTypes.CHECKLIST) {
-            if (items.size >= NoteLimits.CHECKLIST_ITEMS) {
-                scope.launch { snackbarHostState.showSnackbar("This list is full.") }
-                return
-            }
-            val row = EditableItem(null, text, false, addedHere = true)
-            items.add(row)
-            focusTargetLocalId = row.localId
-            return
-        }
-        val separator = if (body.text.isBlank() || body.text.endsWith("\n")) "" else "\n"
-        val merged = body.text + separator + text
-        body = TextFieldValue(merged, TextRange(merged.length))
-    }
-
-    fun stopDictation() {
-        dictationSince = null
-        dictationElapsed = 0
-        val file = dictationRecorder.stop()
-        if (file == null) {
-            scope.launch { snackbarHostState.showSnackbar("That recording was too short.") }
-            return
-        }
-        transcribing = true
-        scope.launch {
-            try {
-                val transcript = container.planning.transcribe(file)
-                if (transcript.isBlank()) {
-                    snackbarHostState.showSnackbar("I couldn't hear any words. Please try again.")
-                } else {
-                    appendTranscript(transcript)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                snackbarHostState.showSnackbar(error.message ?: "That recording could not be transcribed.")
-            } finally {
-                file.delete()
-                transcribing = false
-            }
-        }
-    }
-
-    fun beginDictation() {
-        if (dictationRecorder.start(onLimitReached = { stopDictation() }) != null) {
-            dictationSince = System.currentTimeMillis()
-        } else {
-            scope.launch { snackbarHostState.showSnackbar("Couldn't start recording.") }
-        }
-    }
-
-    fun startDictationFlow() {
-        if (container.planning.session.value != null) {
-            beginDictation()
-            return
-        }
-        val activity = context.findHostActivity()
-        if (activity == null) {
-            scope.launch { snackbarHostState.showSnackbar("Sign in with Google to use voice notes.") }
-            return
-        }
-        scope.launch {
-            try {
-                signInWithGoogle(activity, container.planning)
-                beginDictation()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                snackbarHostState.showSnackbar(error.message ?: "Sign-in was cancelled.")
-            }
-        }
-    }
-
-    val askForDictationMic = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            startDictationFlow()
-        } else {
-            scope.launch { snackbarHostState.showSnackbar("Voice notes need access to the microphone.") }
-        }
-    }
-
-    fun toggleDictation() {
-        if (transcribing) return
-        if (dictationSince != null) {
-            stopDictation()
-            return
-        }
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) startDictationFlow() else askForDictationMic.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
     // Leaving the editor mid-recording must not leave the microphone open.
     DisposableEffect(Unit) {
-        onDispose {
-            recorder.cancel()
-            dictationRecorder.cancel()
-        }
+        onDispose { recorder.cancel() }
     }
 
     // The system photo picker needs no runtime permission at all.
@@ -818,49 +758,17 @@ fun EditorScreen(
         containerColor = swatch.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            if (canEdit && note?.isTrashed != true) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            if (canEdit && note?.isTrashed != true && hasSomething && !transcribing) {
+                FloatingActionButton(
+                    onClick = { showAiSteps = true },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) {
-                    if (dictationSince != null || transcribing) {
-                        Surface(shape = CircleShape, color = KeepItColors.Surface, shadowElevation = 3.dp) {
-                            Text(
-                                text = if (transcribing) "Turning speech into text…" else "Listening · ${dictationElapsed}s",
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                color = KeepItColors.TextMuted,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                    SmallFloatingActionButton(
-                        onClick = ::toggleDictation,
-                        shape = CircleShape,
-                        containerColor = if (dictationSince != null) MaterialTheme.colorScheme.errorContainer else KeepItColors.Surface,
-                        contentColor = if (dictationSince != null) MaterialTheme.colorScheme.onErrorContainer else KeepItColors.TextMuted,
-                    ) {
-                        Icon(
-                            imageVector = if (transcribing) Icons.Filled.HourglassTop else Icons.Filled.Mic,
-                            contentDescription = when {
-                                transcribing -> "Transcribing"
-                                dictationSince != null -> "Stop dictating"
-                                else -> "Dictate a note"
-                            },
-                        )
-                    }
-                    if (hasSomething) {
-                        FloatingActionButton(
-                            onClick = { showAiSteps = true },
-                            shape = CircleShape,
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = "Break into smaller steps",
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = "Break into smaller steps",
+                    )
                 }
             }
         },
@@ -967,7 +875,6 @@ fun EditorScreen(
                     canAddItem = items.size < NoteLimits.CHECKLIST_ITEMS,
                     hasColor = color != null,
                     recording = recordingSince != null,
-                    showRecordButton = false,
                     onAdd = { showAddSheet = true },
                     // Where the list's own "Add item" puts it: last of the unticked rows.
                     onAddItem = { addItemAfter(items.lastIndex) },
@@ -1038,6 +945,27 @@ fun EditorScreen(
                     TextButton(onClick = { stopRecording(keep = true) }) {
                         Text("Stop")
                     }
+                }
+            }
+
+            if (transcribing) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.HourglassTop,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Turning the voice note into text…",
+                        color = KeepItColors.TextMuted,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
                 }
             }
 
@@ -1534,10 +1462,3 @@ private fun NoteDto.asSaved() = UpdateNoteDto(
         .filter { it.text.isNotBlank() }
         .mapIndexed { index, item -> ChecklistItemDto(id = item.id, text = item.text.trim(), isChecked = item.isChecked, order = index) },
 )
-
-/** The Activity behind a (possibly wrapped) Compose context, for Credential Manager. */
-private fun android.content.Context.findHostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findHostActivity()
-    else -> null
-}

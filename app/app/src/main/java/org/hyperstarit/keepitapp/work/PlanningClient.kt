@@ -33,6 +33,16 @@ import java.util.concurrent.TimeUnit
 @Serializable data class Generation(val draft: PlanDraft, val usage: Usage)
 @Serializable data class PendingGeneration(val requestId: String, val mode: String, val goal: String, val context: String, val projectId: String? = null, val parentId: String? = null)
 @Serializable data class SavedDraft(val request: PendingGeneration, val draft: PlanDraft)
+@Serializable data class ProviderSettings(
+    val voiceEnabled: Boolean = false, val planningEnabled: Boolean = false,
+    val deepgramKeySet: Boolean = false, val deepseekKeySet: Boolean = false,
+    val deepgramKeyHint: String = "", val deepseekKeyHint: String = "",
+    val deepgramModel: String = "nova-3", val deepgramLanguage: String = "en", val deepseekModel: String = "deepseek-flash",
+)
+@Serializable data class ProviderSettingsUpdate(
+    val deepgramKey: String? = null, val deepseekKey: String? = null,
+    val deepgramModel: String? = null, val deepgramLanguage: String? = null, val deepseekModel: String? = null,
+)
 class CloudProblem(val code: String, message: String) : Exception(message)
 
 /** Separate identity/credit service. Sessions are private, excluded from Android backups. */
@@ -94,6 +104,10 @@ class PlanningClient(context: Context) {
     suspend fun refreshAccount() {
         if (session.value != null) _account.value = json.decodeFromString<AccountInfo>(call("/v1/account"))
     }
+    /** Server-wide provider keys and readiness. Never contains a key, only its last four characters. */
+    suspend fun providerSettings(): ProviderSettings = json.decodeFromString(call("/v1/settings"))
+    suspend fun saveProviderSettings(update: ProviderSettingsUpdate): ProviderSettings =
+        json.decodeFromString(call("/v1/settings", "PUT", json.encodeToString(update)))
     suspend fun signOut() {
         try { if (session.value != null) call("/v1/auth/logout", "POST") } finally { clearSession() }
     }

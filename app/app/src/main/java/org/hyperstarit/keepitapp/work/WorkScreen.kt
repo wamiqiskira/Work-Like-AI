@@ -87,6 +87,7 @@ fun WorkScreen(
     var deleteAccount by remember { mutableStateOf(false) }
     var adoptGuest by remember { mutableStateOf(false) }
     var showLicences by remember { mutableStateOf(false) }
+    var showKeys by remember { mutableStateOf(false) }
     var renameProject by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -190,7 +191,8 @@ fun WorkScreen(
                         onTheme = { container.appearance.setTheme(if (it) ThemePref.Dark else ThemePref.Light) },
                         onMotion = { reducedMotion = it; prefs.edit().putBoolean("reduceMotion", it).apply() },
                         onExport = { export.launch("work-like-ai-projects.json") }, onImport = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                        onDeleteAccount = { deleteAccount = true }, onLicences = { showLicences = true })
+                        onDeleteAccount = { deleteAccount = true }, onLicences = { showLicences = true },
+                        onAiKeys = { showKeys = true })
                     "plans" -> PlansPanel(account, config.billingEnabled, products, config.plans,
                         onChoose = { product -> context.activity()?.let { container.subscriptions.purchase(it, product) } },
                         onSignIn = { page = "account" }, onRestore = { container.subscriptions.restore() })
@@ -263,6 +265,9 @@ fun WorkScreen(
             AlertDialog(onDismissRequest = { showLicences = false }, title = { Text("Built on open source") },
                 text = { Text("Work Like AI is based on keepIT. The interface uses Sora and Manrope. AndroidX and Kotlin are Apache 2.0; OkHttp/Retrofit are Apache 2.0; the Google SDKs are subject to Google SDK terms.\n\n$text", Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) },
                 confirmButton = { TextButton(onClick = { showLicences = false }) { Text("Close") } })
+        }
+        if (showKeys) {
+            ProviderKeysSheet(cloud, onDismiss = { showKeys = false })
         }
     }
 }

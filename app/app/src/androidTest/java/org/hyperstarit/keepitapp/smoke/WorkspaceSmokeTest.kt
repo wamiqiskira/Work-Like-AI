@@ -32,7 +32,7 @@ class WorkspaceSmokeTest {
     @Test fun composer_floats_break_down_and_dictation() {
         waitFor("Start a new note")
         compose.onNodeWithText("Start a new note").performClick()
-        compose.onNodeWithContentDescription("Dictate a note").assertExists()
+        compose.onNodeWithContentDescription("Record a voice note").assertExists()
         compose.onNodeWithText("Title").performTextInput("Plan the week")
         compose.onNodeWithContentDescription("Break into smaller steps").assertExists()
         compose.onNodeWithContentDescription("Save and close").performClick()

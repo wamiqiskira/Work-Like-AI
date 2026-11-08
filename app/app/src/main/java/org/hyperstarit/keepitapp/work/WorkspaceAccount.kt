@@ -32,6 +32,7 @@ internal fun AccountPanel(
     onSignIn: () -> Unit, onSignOut: () -> Unit, onConnect: (String) -> Unit, onRefresh: () -> Unit,
     onPlans: () -> Unit, onTheme: (Boolean) -> Unit, onMotion: (Boolean) -> Unit,
     onExport: () -> Unit, onImport: () -> Unit, onDeleteAccount: () -> Unit, onLicences: () -> Unit,
+    onAiKeys: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var address by rememberSaveable(baseUrl) { mutableStateOf(baseUrl) }
@@ -98,6 +99,22 @@ internal fun AccountPanel(
                 Text("Connect the secure address of your Work Like AI service. This is where Google sign-in, credits and AI requests are managed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Workspace address") }, placeholder = { Text("https://api.example.com") }, singleLine = true)
                 OutlinedButton(onClick = { onConnect(address) }, enabled = address.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Connect workspace") }
+            }
+        } }
+        item { QuietCard {
+            Text("AI and voice keys", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Deepgram powers voice-note transcripts; DeepSeek powers step breakdowns. Keys live on your service, never in the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onAiKeys,
+                enabled = session != null && baseUrl.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Manage server keys") }
+            if (session == null || baseUrl.isBlank()) {
+                Text("Connect a workspace and sign in first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } }
         item {

@@ -28,7 +28,7 @@ docker compose --env-file ../.env up -d --build
 
 Caddy obtains HTTPS for the hostname and routes requests to the API. Only ports 80 and 443 are published. The named `worklikeai_data` volume holds the SQLite database and must survive container replacement. Do not use `docker compose down -v` on a deployment with user data.
 
-Check `https://YOUR_API_HOST/health` and `/v1/config`. The config contains public client/product information, never the provider API key. Set the GitHub Actions repository **variable** `WLA_SERVICE_URL` to the HTTPS origin, then build the feature branch again. For development, the app's **You → Workspace connection** can also connect that HTTPS origin without rebuilding.
+Check `https://YOUR_API_HOST/health` and `/v1/config`. The config contains public client/product information and only readiness booleans for the providers, never the provider API keys themselves. Set the GitHub Actions repository **variable** `WLA_SERVICE_URL` to the HTTPS origin, then build the feature branch again. For development, the app's **You → Workspace connection** can also connect that HTTPS origin without rebuilding.
 
 ## Database backups
 
@@ -52,15 +52,24 @@ Development signing must be stable before registering that Android client. When 
 
 Only basic Google identity is requested. There is no Gmail, Drive or Calendar permission request. Changing the workspace origin signs the app out before sending credentials anywhere else.
 
-## DeepSeek
+## Provider keys (DeepSeek and Deepgram)
 
-Set `DEEPSEEK_API_KEY` in the server's private environment and keep `DEEPSEEK_MODEL=deepseek-flash`. Never put the key into a Gradle property, APK, GitHub public variable or source file. Restart the service after changing configuration.
+The keys live on the service, never in the APK. There are two ways to set them.
+
+- **In the app (preferred):** connect the workspace and sign in, open **You → AI and voice keys**, and paste the keys. The service stores them and returns only the last four characters. Signing in is required; the settings are service-wide. From the same screen you can also clear a key or change the Deepgram model and language.
+- **In the server `.env`:** set `DEEPSEEK_API_KEY` and/or `DEEPGRAM_API_KEY`. Keys saved in the app override the environment. Restart the service after editing `.env`.
+
+`/v1/config` reports `planningEnabled` and `voiceEnabled` so the app can show what is ready. A restart is not needed after saving keys in the app.
+
+## AI breakdown (DeepSeek)
+
+Breakdowns use `DEEPSEEK_MODEL=deepseek-flash` by default. Never put a key into a Gradle property, APK, GitHub public variable or committed source file.
 
 ## Voice notes (Deepgram)
 
-The note editor's microphone turns speech into text. The APK records AAC audio and uploads it to `POST /v1/transcribe`; the service forwards it to Deepgram's prerecorded API, so the key never ships inside the app. Set `DEEPGRAM_API_KEY` in the server's private environment (the same `.env` file) and keep `DEEPGRAM_MODEL=nova-3`. Optionally set `DEEPGRAM_LANGUAGE=en` (or another Deepgram language code). Restart the service; `/v1/config` then reports `voiceEnabled: true`.
+The note editor's microphone records a voice memo. The memo is attached to the note, and its transcript is added to the note text (or as a new checklist row). The APK uploads the recording to `POST /v1/transcribe`; the service forwards it to Deepgram's prerecorded API, so the key never ships inside the app. `DEEPGRAM_MODEL=nova-3` is the default; `DEEPGRAM_LANGUAGE` is optional and defaults to `en`.
 
-A signed-in Google session is required, matching the AI breakdown. The first microphone tap opens Google sign-in when there is no session. Without a configured key or a connected workspace, the editor explains what is missing instead of recording.
+A signed-in Google session is required for the transcript, matching the AI breakdown. Without a configured key, a session or a connected workspace, the memo is still recorded and saved, just without its text. Voice memos are converted to text through the same one recording; there is no separate dictation button.
 
 The service limits each generation's input and output, validates the hierarchy and assigns final task IDs itself. It reserves one account credit before calling the model and finalizes the charge only after a valid draft is persisted. A failed generation releases the credit. A repeated request ID can recover the same result without another charge. The app preserves its pending request and a returned draft across process restarts.
 

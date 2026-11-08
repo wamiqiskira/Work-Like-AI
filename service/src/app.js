@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { OAuth2Client, GoogleAuth } from 'google-auth-library';
 import { PLANS, Problem, hash } from './store.js';
-import { validateInput } from './planner.js';
+import { validateInput, deepSeekPlanner } from './planner.js';
 import { audioType, deepgramTranscriber } from './transcriber.js';
 
 function reply(res, status, body) {
@@ -71,9 +71,39 @@ export function playVerifier(config) {
   };
 }
 
-export function createApp({ store, config, planner, transcribe = deepgramTranscriber({ apiKey: config.deepgramKey, model: config.deepgramModel, language: config.deepgramLanguage }), verifyGoogle = googleVerifier(config.googleClientId), verifyPlay = playVerifier(config) }) {
+export function createApp({ store, config, planner, transcribe, verifyGoogle = googleVerifier(config.googleClientId), verifyPlay = playVerifier(config) }) {
   const rates = new Map();
   const google = new OAuth2Client();
+  // Keys saved in the app override deployment environment values. Settings are service-wide; this
+  // is a single-workspace service, and only signed-in people can reach them.
+  const deepgramKey = () => store.setting('deepgram_key') || config.deepgramKey || '';
+  const deepSeekKey = () => store.setting('deepseek_key') || config.deepSeekKey || '';
+  const deepgramModel = () => store.setting('deepgram_model') || config.deepgramModel || 'nova-3';
+  const deepgramLanguage = () => store.setting('deepgram_language') || config.deepgramLanguage || 'en';
+  const deepSeekModel = () => store.setting('deepseek_model') || config.deepSeekModel || 'deepseek-flash';
+  const hint = value => value ? `••••${value.slice(-4)}` : '';
+  function keyValue(value, field) {
+    if (typeof value !== 'string') throw new Problem(400, 'invalid_key', `${field} must be text.`);
+    const clean = value.trim();
+    if (clean.length > 200 || (clean && !/^[\x21-\x7E]+$/.test(clean))) throw new Problem(400, 'invalid_key', `That ${field.toLowerCase()} does not look right.`);
+    return clean;
+  }
+  function modelValue(value) {
+    if (typeof value !== 'string' || (value.trim() && !/^[a-zA-Z0-9.-]{1,60}$/.test(value.trim()))) throw new Problem(400, 'invalid_model', 'Enter a model name such as nova-3.');
+    return value.trim();
+  }
+  function languageValue(value) {
+    if (typeof value !== 'string' || (value.trim() && !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(value.trim()))) throw new Problem(400, 'invalid_language', 'Enter a language code such as en.');
+    return value.trim();
+  }
+  function settingsView() {
+    return {
+      planningEnabled: Boolean(deepSeekKey()), voiceEnabled: Boolean(deepgramKey()),
+      deepgramKeySet: Boolean(deepgramKey()), deepseekKeySet: Boolean(deepSeekKey()),
+      deepgramKeyHint: hint(deepgramKey()), deepseekKeyHint: hint(deepSeekKey()),
+      deepgramModel: deepgramModel(), deepgramLanguage: deepgramLanguage(), deepseekModel: deepSeekModel(),
+    };
+  }
   function rate(key, limit, interval = 60_000) {
     const now = Date.now();
     if (rates.size > 5000) for (const [id, entry] of rates) if (entry.until < now) rates.delete(id);
@@ -100,8 +130,8 @@ export function createApp({ store, config, planner, transcribe = deepgramTranscr
       rate(`ip:${address}`, 120);
       if (req.method === 'GET' && path === '/health') return reply(res, 200, { status: 'ok' });
       if (req.method === 'GET' && path === '/v1/config') return reply(res, 200, {
-        googleClientId: config.googleClientId || '', planningEnabled: Boolean(config.deepSeekKey),
-        voiceEnabled: Boolean(config.deepgramKey),
+        googleClientId: config.googleClientId || '', planningEnabled: Boolean(deepSeekKey()),
+        voiceEnabled: Boolean(deepgramKey()),
         billingEnabled: Boolean(config.playPackage), plans: PLANS.map(plan => ({ ...plan, productId: plan.id === 'free' ? '' : plan.id === 'starter' ? config.starterProduct : config.proProduct })),
       });
       if (req.method === 'POST' && path === '/v1/auth/challenge') {
@@ -141,6 +171,21 @@ export function createApp({ store, config, planner, transcribe = deepgramTranscr
         await refreshSubscriptions(user.id);
         return reply(res, 200, { user, usage: store.usage(user.id), billingAccountId: hash(user.id) });
       }
+      if (req.method === 'GET' && path === '/v1/settings') return reply(res, 200, settingsView());
+      if (req.method === 'PUT' && path === '/v1/settings') {
+        rate(`settings:${user.id}`, 20);
+        const body = await json(req);
+        for (const [field, name, validate] of [
+          ['deepgramKey', 'deepgram_key', keyValue],
+          ['deepseekKey', 'deepseek_key', keyValue],
+          ['deepgramModel', 'deepgram_model', modelValue],
+          ['deepgramLanguage', 'deepgram_language', languageValue],
+          ['deepseekModel', 'deepseek_model', modelValue],
+        ]) {
+          if (body[field] != null) store.setSetting(name, validate(body[field], field));
+        }
+        return reply(res, 200, settingsView());
+      }
       if (req.method === 'POST' && path === '/v1/auth/logout') { store.logout(token); return reply(res, 200, { signedOut: true }); }
       if (req.method === 'DELETE' && path === '/v1/account') {
         if (req.headers['x-confirm-delete'] !== 'DELETE') throw new Problem(400, 'confirmation_required', 'Confirm account deletion.');
@@ -158,7 +203,7 @@ export function createApp({ store, config, planner, transcribe = deepgramTranscr
       }
       if (req.method === 'POST' && path === '/v1/transcribe') {
         rate(`voice:${user.id}`, 12);
-        if (!config.deepgramKey) throw new Problem(503, 'voice_unconfigured', 'Voice notes are being set up.');
+        if (!deepgramKey()) throw new Problem(503, 'voice_unconfigured', 'Voice notes are being set up.');
         const type = audioType(req.headers['content-type']);
         let size = 0; const chunks = [];
         for await (const chunk of req) {
@@ -168,19 +213,22 @@ export function createApp({ store, config, planner, transcribe = deepgramTranscr
         }
         const audio = Buffer.concat(chunks);
         if (audio.length < 128) throw new Problem(400, 'recording_empty', 'That recording was empty. Please try again.');
-        const text = await transcribe(audio, type);
+        const text = await (transcribe ?? ((data, mime) => deepgramTranscriber({
+          apiKey: deepgramKey(), model: deepgramModel(), language: deepgramLanguage(),
+        })(data, mime)))(audio, type);
         if (!text) throw new Problem(422, 'no_speech', 'I could not hear any words. Please try again.');
         return reply(res, 200, { text });
       }
-      if (req.method === 'POST' && path === '/v1/planning') {        rate(`planning:${user.id}`, 8);
+      if (req.method === 'POST' && path === '/v1/planning') {
+        rate(`planning:${user.id}`, 8);
         const body = await json(req);
         const input = validateInput(body);
-        if (!config.deepSeekKey) throw new Problem(503, 'planner_unconfigured', 'AI planning is being configured. Your manual projects are available.');
+        if (!deepSeekKey()) throw new Problem(503, 'planner_unconfigured', 'AI planning is being configured. Your manual projects are available.');
         await refreshSubscriptions(user.id);
         const cached = store.reserve(user.id, body.requestId, createHash('sha256').update(JSON.stringify(input)).digest('hex'));
         if (cached) return reply(res, 200, { draft: cached, usage: store.usage(user.id) });
         try {
-          const draft = await planner(input);
+          const draft = await (planner ?? (value => deepSeekPlanner({ apiKey: deepSeekKey(), model: deepSeekModel() })(value)))(input);
           store.finish(user.id, body.requestId, draft);
           return reply(res, 200, { draft, usage: store.usage(user.id) });
         } catch (error) {

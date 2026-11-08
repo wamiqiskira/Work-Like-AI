@@ -39,6 +39,7 @@ export class Store {
         token_hash TEXT PRIMARY KEY, token TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         plan TEXT NOT NULL, period_start INTEGER NOT NULL, period_end INTEGER NOT NULL,
         state TEXT NOT NULL, checked_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
   }
   transaction(action) {
@@ -82,6 +83,11 @@ export class Store {
   }
   subscriptionTokens(id) { return this.db.prepare('SELECT * FROM subscriptions WHERE user_id=?').all(id); }
   subscriptionOwner(token) { return this.db.prepare('SELECT user_id FROM subscriptions WHERE token_hash=?').get(hash(token))?.user_id; }
+  setting(name) { return this.db.prepare('SELECT value FROM settings WHERE name=?').get(name)?.value ?? ''; }
+  setSetting(name, value) {
+    if (value) this.db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value').run(name, value);
+    else this.db.prepare('DELETE FROM settings WHERE name=?').run(name);
+  }
   setSubscription(id, token, verified) {
     return this.transaction(() => {
       const owner = this.subscriptionOwner(token);

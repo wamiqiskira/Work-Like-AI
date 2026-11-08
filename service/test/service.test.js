@@ -221,6 +221,34 @@ test('a deployment without a Deepgram key explains that voice notes are not read
   } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
 });
 
+test('signed-in people can store provider keys on the service without exposing them', async () => {
+  const store = new Store(':memory:'); const session = user(store);
+  const server = createApp({ store, config: {}, planner: async () => draft(), transcribe: async () => 'hello' });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  const headers = { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' };
+  try {
+    assert.equal((await fetch(root + '/v1/settings')).status, 401);
+    let settings = await (await fetch(root + '/v1/settings', { headers })).json();
+    assert.equal(settings.voiceEnabled, false);
+    const saved = await fetch(root + '/v1/settings', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ deepgramKey: 'dg-secret-1234', deepseekKey: 'sk-secret-9999', deepgramModel: 'nova-3' }),
+    });
+    assert.equal(saved.status, 200);
+    settings = await saved.json();
+    assert.equal(settings.voiceEnabled, true); assert.equal(settings.deepgramKeyHint, '••••1234');
+    assert.equal(settings.deepseekKeySet, true);
+    const config = await (await fetch(root + '/v1/config')).text();
+    assert.equal(JSON.parse(config).voiceEnabled, true);
+    assert(!config.includes('dg-secret-1234') && !config.includes('sk-secret-9999'));
+    const cleared = await (await fetch(root + '/v1/settings', {
+      method: 'PUT', headers, body: JSON.stringify({ deepgramKey: '' }),
+    })).json();
+    assert.equal(cleared.voiceEnabled, false); assert.equal(cleared.deepgramKeyHint, '');
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});
+
 test('two simultaneous requests cannot both use the final monthly credit', async () => {
   const store = new Store(':memory:'); const session = user(store);
   for (let i = 0; i < 9; i++) { store.reserve(session.user.id, `used-${i}`, hash(`goal-${i}`)); store.finish(session.user.id, `used-${i}`, draft()); }
