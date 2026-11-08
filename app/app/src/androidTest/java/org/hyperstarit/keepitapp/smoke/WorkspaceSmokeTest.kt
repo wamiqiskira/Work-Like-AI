@@ -49,9 +49,9 @@ class WorkspaceSmokeTest {
 
         compose.onNodeWithText("Start a project").performClick()
         compose.onNodeWithText("Project name").performTextInput("Build a small garden")
-        compose.onNodeWithText("What would you like to achieve?").performTextInput("Create a quiet green corner on the balcony.")
+        compose.onNodeWithText("What's it about? (optional)").performTextInput("Create a quiet green corner on the balcony.")
         screenshot("project-brief")
-        compose.onNodeWithText("Build the plan myself").performScrollTo().performClick()
+        compose.onNodeWithText("Create project").performScrollTo().performClick()
         waitFor("The breakdown")
         compose.onNodeWithText(" Add task").performClick()
         compose.onNodeWithText("What needs to happen?").performTextInput("Choose a sunny spot")

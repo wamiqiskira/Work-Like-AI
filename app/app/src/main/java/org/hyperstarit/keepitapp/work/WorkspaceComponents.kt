@@ -74,17 +74,14 @@ internal fun ProjectHome(
     val filtered = projects.filter { query.isBlank() || it.title.contains(query, true) || it.goal.contains(query, true) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Eyebrow(if (userName == null) "A little structure. A lot more space." else "A fresh perspective, ${userName.substringBefore(' ')}.")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Big ideas.\nSmall steps.", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
-                    PlanIllustration(Modifier.width(115.dp).height(125.dp))
-                }
-                Text("Give your next idea a place to begin.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow(if (userName == null) "A little structure" else "Hello, ${userName.substringBefore(' ')}")
+                Text("Projects", style = MaterialTheme.typography.headlineLarge)
+                Text("Small steps for the things you're working on.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = onNew, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(16.dp)) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Start a project")
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
             }
         }
         item {

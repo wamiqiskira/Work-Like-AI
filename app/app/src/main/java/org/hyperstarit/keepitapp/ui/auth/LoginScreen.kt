@@ -161,7 +161,7 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "keepIT",
+                    text = "Work Like AI",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = KeepItColors.AccentInk,
@@ -394,7 +394,7 @@ private fun TwoFactorCodeStep(
         text = if (recoveryCode) {
             "Enter one of the recovery codes you saved when you turned two-factor authentication on."
         } else {
-            "Enter the code your authenticator app shows for keepIT."
+            "Enter the code your authenticator app shows for Work Like AI."
         },
         color = KeepItColors.TextFaint,
         fontSize = 13.sp,

@@ -30,7 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +73,7 @@ internal fun AiStepsSheet(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val session by cloud.session.collectAsState()
+    val account by cloud.account.collectAsState()
 
     var address by remember { mutableStateOf(cloud.baseUrl) }
     var planTitle by remember { mutableStateOf("") }
@@ -116,11 +116,7 @@ internal fun AiStepsSheet(
         }
     }
 
-    // Signed in already (the usual case after the first note): break the note down at once.
-    LaunchedEffect(session) {
-        if (session != null && steps == null && !busy && error == null) generate()
-    }
-
+    // The plan is made only when the user taps "Break it down": opening the sheet costs nothing.
     fun signIn() {
         scope.launch {
             busy = true
@@ -132,7 +128,6 @@ internal fun AiStepsSheet(
                 }
                 val activity = requireNotNull(context.findActivity()) { "Sign-in needs the app window." }
                 signInWithGoogle(activity, cloud)
-                generate()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (problem: Exception) {
@@ -166,7 +161,11 @@ internal fun AiStepsSheet(
                 )
             }
             Text(
-                text = "This note is sent to AI to be broken into bite-sized steps. You review and edit them before anything is added.",
+                text = if (session != null && account != null) {
+                    "This note is sent to AI to be broken into bite-sized steps. You review and edit them before anything is added. ${account!!.usage.remaining} AI plans left this month."
+                } else {
+                    "This note is sent to AI to be broken into bite-sized steps. You review and edit them before anything is added. Your free plan includes 10 AI plans."
+                },
                 color = KeepItColors.TextMuted,
                 fontSize = 13.sp,
             )
@@ -196,12 +195,19 @@ internal fun AiStepsSheet(
                         error?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                         }
+                        if (error == null) {
+                            Text(
+                                "Signed in. One credit is used when the plan is made; you can review and edit the steps before saving them.",
+                                color = KeepItColors.TextMuted,
+                                fontSize = 13.sp,
+                            )
+                        }
                         Button(
                             onClick = { scope.launch { generate() } },
                             colors = accentButtonColors(),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                             shape = RoundedCornerShape(14.dp),
-                        ) { Text("Try again") }
+                        ) { Text(if (error == null) "Break it down · 1 credit" else "Try again") }
                     }
                 }
 
@@ -260,7 +266,7 @@ internal fun AiStepsSheet(
                         shape = RoundedCornerShape(16.dp),
                     ) { Text("Save as a separate note") }
                     Text(
-                        text = "Adding to this note turns it into a checklist; each line of text becomes an item. One credit is used for each generated plan.",
+                        text = "Adding to this note turns it into a checklist; each line of text becomes an item. Each generated plan uses one credit from your free 10.",
                         color = KeepItColors.TextFaint,
                         fontSize = 12.sp,
                     )
@@ -281,7 +287,7 @@ private fun SignInBlock(
     onDismiss: () -> Unit,
 ) {
     Text(
-        text = "AI planning needs a Work Like AI account. Your note stays on this phone until you ask for a plan.",
+        text = "Break this note into steps with AI. Sign in with Google to continue; your free plan includes 10 AI plans, and your note stays on this phone until you ask for a plan.",
         color = KeepItColors.TextMuted,
         fontSize = 14.sp,
     )

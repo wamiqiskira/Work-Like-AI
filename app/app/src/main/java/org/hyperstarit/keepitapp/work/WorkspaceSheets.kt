@@ -2,6 +2,7 @@ package org.hyperstarit.keepitapp.work
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -16,22 +17,18 @@ import androidx.compose.ui.window.Dialog
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectBriefSheet(
-    title: String, goal: String, context: String, onTitle: (String) -> Unit, onGoal: (String) -> Unit, onContext: (String) -> Unit,
-    onManual: () -> Unit, onPlan: () -> Unit, onDismiss: () -> Unit,
+    title: String, goal: String, onTitle: (String) -> Unit, onGoal: (String) -> Unit,
+    onCreate: () -> Unit, onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Eyebrow("Start where you are")
-            Text("What’s on\nyour mind?", style = MaterialTheme.typography.headlineLarge)
-            Text("A little context helps turn a big idea into a useful plan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Eyebrow("A place to start")
+            Text("What are you\nworking on?", style = MaterialTheme.typography.headlineLarge)
+            Text("A name is enough. You can add steps whenever you're ready.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(title, { onTitle(it.take(160)) }, Modifier.fillMaxWidth(), label = { Text("Project name") }, placeholder = { Text("My next idea") }, singleLine = true)
-            OutlinedTextField(goal, { onGoal(it.take(6000)) }, Modifier.fillMaxWidth(), label = { Text("What would you like to achieve?") }, minLines = 3, maxLines = 7)
-            OutlinedTextField(context, { onContext(it.take(6000)) }, Modifier.fillMaxWidth(), label = { Text("Deadline, time available, or anything else") }, minLines = 2, maxLines = 5)
-            Button(onClick = onPlan, enabled = goal.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Plan with AI · 1 credit")
-            }
-            OutlinedButton(onClick = onManual, enabled = title.isNotBlank() || goal.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Build the plan myself") }
-            Text("Review the plan before saving. Manual tasks are unlimited. One valid AI draft uses one credit, even if you discard it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(goal, { onGoal(it.take(6000)) }, Modifier.fillMaxWidth(), label = { Text("What's it about? (optional)") }, minLines = 2, maxLines = 5)
+            Button(onClick = onCreate, enabled = title.isNotBlank() || goal.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) { Text("Create project") }
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Cancel") }
         }
     }
 }
@@ -68,7 +65,7 @@ internal fun DraftSheet(draft: PlanDraft, expanding: Boolean, onChange: (PlanDra
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun TaskSheet(task: WorkTask, onSave: (WorkTask) -> Unit, onExpand: (WorkTask) -> Unit, onChild: (WorkTask) -> Unit,
+internal fun TaskSheet(task: WorkTask, onSave: (WorkTask) -> Unit, onChild: (WorkTask) -> Unit,
     onMove: (Int) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
     var description by rememberSaveable(task.id) { mutableStateOf(task.description) }
@@ -85,9 +82,6 @@ internal fun TaskSheet(task: WorkTask, onSave: (WorkTask) -> Unit, onExpand: (Wo
             if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(notes, { notes = it.take(50000) }, Modifier.fillMaxWidth(), label = { Text("Your working notes") }, minLines = 3, maxLines = 9)
             Button(onClick = { onSave(edited()) }, enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Save changes") }
-            OutlinedButton(onClick = { onExpand(edited()) }, enabled = title.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Break down further · 1 credit")
-            }
             TextButton(onClick = { onChild(edited()) }, enabled = title.isNotBlank()) { Icon(Icons.Outlined.Add, null); Text(" Add a step myself") }
             Row {
                 TextButton(onClick = { onMove(-1) }) { Icon(Icons.Outlined.ArrowUpward, null, Modifier.size(16.dp)); Text(" Move up") }

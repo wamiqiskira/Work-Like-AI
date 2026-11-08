@@ -1134,7 +1134,8 @@ fun EditorScreen(
             }
 
             val currentNote = note
-            if (canEdit && currentNote != null && !currentNote.isTrashed) {
+            val hasSomething = title.isNotBlank() || body.text.isNotBlank() || items.any { it.text.isNotBlank() }
+            if (canEdit && currentNote?.isTrashed != true && hasSomething) {
                 Spacer(modifier = Modifier.size(20.dp))
                 Button(
                     onClick = { showAiSteps = true },
@@ -1220,7 +1221,7 @@ fun EditorScreen(
         )
     }
 
-    if (canEdit && showAiSteps && note != null) {
+    if (canEdit && showAiSteps) {
         AiStepsSheet(
             container = container,
             sourceTitle = title,

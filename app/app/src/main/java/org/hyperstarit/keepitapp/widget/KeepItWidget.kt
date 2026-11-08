@@ -170,7 +170,7 @@ private fun WidgetContent(context: Context, notes: List<WidgetNote>, colors: Wid
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "keepIT",
+                    text = "Work Like AI",
                     modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = colors.of { it.accentInk },

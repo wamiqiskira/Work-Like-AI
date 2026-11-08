@@ -278,7 +278,7 @@ private fun ScanStep(
         }
     }
 
-    SettingsGroup(label = "1. Add keepIT to your authenticator app") {
+    SettingsGroup(label = "1. Add Work Like AI to your authenticator app") {
         Column(modifier = SettingsContentPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
@@ -319,7 +319,7 @@ private fun ScanStep(
                     color = KeepItColors.Text,
                 )
             }
-            OutlinedButton(onClick = { copySensitive(context, "keepIT authenticator key", setup.sharedKey.replace(" ", "")) }) {
+            OutlinedButton(onClick = { copySensitive(context, "Work Like AI authenticator key", setup.sharedKey.replace(" ", "")) }) {
                 Text("Copy key", fontSize = 13.sp)
             }
         }
@@ -355,7 +355,7 @@ private fun RecoveryCodesStep(codes: List<String>, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf<String?>(null) }
-    val text = "keepIT recovery codes\n" +
+    val text = "Work Like AI recovery codes\n" +
         "Each one signs you in once in place of a code from your authenticator app.\n\n" +
         codes.joinToString("\n") + "\n"
 
@@ -376,7 +376,7 @@ private fun RecoveryCodesStep(codes: List<String>, onDone: () -> Unit) {
             }
             saved?.let { Text(it, color = KeepItColors.AccentInk, fontSize = 13.sp) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { copySensitive(context, "keepIT recovery codes", codes.joinToString("\n")) }) {
+                OutlinedButton(onClick = { copySensitive(context, "Work Like AI recovery codes", codes.joinToString("\n")) }) {
                     Text("Copy", fontSize = 13.sp)
                 }
                 OutlinedButton(onClick = {
@@ -546,7 +546,7 @@ fun QrCodeImage(rows: List<String>, modifier: Modifier = Modifier) {
         modifier = modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(8.dp))
-            .semantics { contentDescription = "QR code to add keepIT to an authenticator app" },
+            .semantics { contentDescription = "QR code to add Work Like AI to an authenticator app" },
     ) {
         drawRect(QrLight)
         val modules = rows.size

@@ -71,7 +71,7 @@ fun DeviceSettingsScreen(container: AppContainer, onBack: () -> Unit, onConnectS
 
     if (confirmErase) {
         val what = when (val count = notes.size) {
-            0 -> "Everything in keepIT"
+            0 -> "Everything in Work Like AI"
             1 -> "Your note, with its lists, reminders and images,"
             else -> "All $count notes, with their lists, reminders and images,"
         }

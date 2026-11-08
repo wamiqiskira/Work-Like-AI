@@ -1248,11 +1248,11 @@ private fun titleFor(filter: NotesFilter, listCount: Int): String = when {
     filter.view == NotesView.TRASHED -> "Trash"
     filter.view == NotesView.REMINDERS -> "Reminders"
     filter.listIds.isNotEmpty() -> "Filtered"
-    else -> "keepIT"
+    else -> "Notes"
 }
 
 private fun emptyCopy(view: NotesView): String = when (view) {
-    NotesView.ACTIVE -> "Notes you add appear here."
+    NotesView.ACTIVE -> "Write a note, then break it into small steps."
     NotesView.ARCHIVED -> "No archived notes."
     NotesView.TRASHED -> "Trash is empty."
     NotesView.REMINDERS -> "No notes with reminders."

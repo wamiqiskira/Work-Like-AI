@@ -57,11 +57,7 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
     var showBrief by rememberSaveable { mutableStateOf(false) }
     var ideaTitle by rememberSaveable { mutableStateOf("") }
     var ideaGoal by rememberSaveable { mutableStateOf("") }
-    var ideaContext by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
-    var savedDraft by remember { mutableStateOf<SavedDraft?>(null) }
-    var showDraft by remember { mutableStateOf(false) }
     var showAddTask by rememberSaveable { mutableStateOf(false) }
     var newParentId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteProject by remember { mutableStateOf(false) }
@@ -89,20 +85,6 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
         store.save(changed)
         return changed
     }
-    fun generate(goal: String, details: String, projectId: String? = null, parentId: String? = null) {
-        if (session == null) {
-            page = "account"; showBrief = false; selectedTaskId = null
-            action { snackbar.showSnackbar("Sign in with Google to plan this idea. Your draft text is kept here.") }
-            return
-        }
-        showBrief = false; selectedTaskId = null; busy = true
-        action {
-            try {
-                cloud.generate(if (parentId == null) "project" else "expand", goal, details, projectId, parentId)
-                savedDraft = cloud.savedDraft(); showDraft = true
-            } finally { busy = false }
-        }
-    }
 
     LaunchedEffect(session?.user?.id) {
         if (loadedOwner != session?.user?.id) {
@@ -111,7 +93,6 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
         loadedOwner = session?.user?.id
         try {
             store.selectOwner(session?.user?.id)
-            savedDraft = cloud.savedDraft()
             if (session != null && store.guestCount() > 0) adoptGuest = true
             if (session != null) cloud.refreshAccount()
         } catch (error: CancellationException) { throw error }
@@ -165,15 +146,10 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
                 }
             },
             bottomBar = {
-                Column {
-                    if (savedDraft != null && !showDraft) Surface(color = MaterialTheme.colorScheme.primaryContainer, onClick = { showDraft = true }) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text("Your AI draft is ready"); Text("Review →", style = MaterialTheme.typography.labelLarge) }
-                    }
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                        NavigationBarItem(selected = page == "projects", onClick = { page = "projects"; selectedId = null }, icon = { Icon(Icons.Outlined.AccountTree, null) }, label = { Text("Projects") })
-                        NavigationBarItem(selected = false, onClick = onOpenNotes, icon = { Icon(Icons.Outlined.Description, null) }, label = { Text("Device notes") })
-                        NavigationBarItem(selected = page in listOf("account", "plans"), onClick = { page = "account"; selectedId = null }, icon = { Icon(Icons.Outlined.PersonOutline, null) }, label = { Text("You") })
-                    }
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                    NavigationBarItem(selected = page == "projects", onClick = { page = "projects"; selectedId = null }, icon = { Icon(Icons.Outlined.AccountTree, null) }, label = { Text("Projects") })
+                    NavigationBarItem(selected = false, onClick = onOpenNotes, icon = { Icon(Icons.Outlined.Description, null) }, label = { Text("Notes") })
+                    NavigationBarItem(selected = page in listOf("account", "plans"), onClick = { page = "account"; selectedId = null }, icon = { Icon(Icons.Outlined.PersonOutline, null) }, label = { Text("You") })
                 }
             },
         ) { padding ->
@@ -201,34 +177,15 @@ fun WorkScreen(container: AppContainer, onOpenNotes: () -> Unit) {
             }
         }
 
-        if (showBrief) ProjectBriefSheet(ideaTitle, ideaGoal, ideaContext, { ideaTitle = it }, { ideaGoal = it }, { ideaContext = it },
-            onManual = { action {
+        if (showBrief) ProjectBriefSheet(ideaTitle, ideaGoal, { ideaTitle = it }, { ideaGoal = it },
+            onCreate = { action {
                 val created = WorkProject(title = ideaTitle.trim().ifBlank { ideaGoal.trim().take(160) }, goal = ideaGoal.trim())
                 store.save(created); selectedId = created.id; page = "projects"; showBrief = false
-                ideaTitle = ""; ideaGoal = ""; ideaContext = ""
-            } },
-            onPlan = { generate(ideaGoal, listOf(ideaTitle.takeIf { it.isNotBlank() }?.let { "Project name: $it" }, ideaContext).filterNotNull().joinToString("\n")) }, onDismiss = { showBrief = false })
-        if (busy) PlanningDialog()
+                ideaTitle = ""; ideaGoal = ""
+            } }, onDismiss = { showBrief = false })
         if (connecting) AlertDialog(onDismissRequest = {}, title = { Text("Connecting your workspace") }, text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})
-        val preview = savedDraft
-        if (preview != null && showDraft) DraftSheet(preview.draft, preview.request.parentId != null,
-            onChange = { savedDraft = preview.copy(draft = it); cloud.updateDraft(requireNotNull(savedDraft)) }, onDismiss = { showDraft = false },
-            onDiscard = { cloud.clearDraft(); savedDraft = null; showDraft = false },
-            onApply = { action {
-                val destination = preview.request.projectId
-                val changed = if (destination != null) {
-                    val current = requireNotNull(store.projects.value.firstOrNull { it.id == destination }) { "The project was removed. Export or discard this draft to continue." }
-                    ProjectRules.appendDraft(current, preview.draft, preview.request.parentId)
-                } else WorkProject(title = preview.draft.title, goal = preview.request.goal, tasks = preview.draft.tasks)
-                store.save(changed); selectedId = changed.id; page = "projects"
-                cloud.clearDraft(); savedDraft = null; showDraft = false; ideaTitle = ""; ideaGoal = ""; ideaContext = ""
-            } })
         if (task != null) TaskSheet(task,
             onSave = { edited -> action { saveTask(edited); selectedTaskId = null } },
-            onExpand = { edited -> action {
-                val current = saveTask(edited)
-                generate(edited.title, "Project: ${current.title}\nGoal: ${current.goal}\nTask context: ${edited.description}\nWorking notes: ${edited.notes}".take(12000), current.id, edited.id)
-            } },
             onChild = { edited -> action { saveTask(edited); newParentId = edited.id; selectedTaskId = null; showAddTask = true } },
             onMove = { direction -> action {
                 val current = requireNotNull(project)

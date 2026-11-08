@@ -92,7 +92,7 @@ fun NotificationsOffBanner(notes: List<NoteDto>) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Reminders can't notify you", color = KeepItColors.Text, fontSize = 13.sp)
             Text(
-                "Notifications are off for keepIT, so a reminder that comes due won't show.",
+                "Notifications are off for Work Like AI, so a reminder that comes due won't show.",
                 color = KeepItColors.TextMuted,
                 fontSize = 12.sp,
             )

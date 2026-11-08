@@ -24,7 +24,7 @@ fun UnsyncedSignOutDialog(pending: Int, onConfirm: () -> Unit, onDismiss: () -> 
         title = { Text("Sign out with unsynced changes?") },
         text = {
             Text(
-                text = "$changes reached the server yet. keepIT tries to send them before signing " +
+                text = "$changes reached the server yet. Work Like AI tries to send them before signing " +
                     "out, but anything it can't send — edits, photos and voice notes made on this " +
                     "phone — is lost.",
                 color = KeepItColors.TextMuted,
