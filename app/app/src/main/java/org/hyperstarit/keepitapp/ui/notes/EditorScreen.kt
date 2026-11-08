@@ -110,10 +110,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.hyperstarit.keepitapp.AppContainer
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownText
 import org.hyperstarit.keepitapp.ui.markdown.MarkdownVisualTransformation
@@ -466,7 +468,8 @@ fun EditorScreen(
     fun saveAndClose() {
         scope.launch {
             persist()
-            onDone()
+            // Persisting can resume off the UI thread; navigation must change back-stack state on main.
+            withContext(Dispatchers.Main.immediate) { onDone() }
         }
     }
 
