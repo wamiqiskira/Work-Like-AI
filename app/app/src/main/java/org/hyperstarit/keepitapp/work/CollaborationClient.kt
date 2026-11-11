@@ -141,6 +141,29 @@ data class MentionReport(
     val ambiguous: List<AmbiguousMention> = emptyList(),
 )
 
+/** What a scheduling review found. A finding is a suggestion, never a change. */
+@Serializable
+data class Suggestion(val kind: String = "", val taskId: String = "", val personId: String? = null)
+
+@Serializable
+data class ConflictFinding(
+    val kind: String = "",
+    val severity: String = "medium",
+    val taskId: String = "",
+    val title: String = "",
+    val detail: String = "",
+    val personId: String? = null,
+    val suggestion: Suggestion? = null,
+)
+
+@Serializable
+data class ConflictReport(
+    val findings: List<ConflictFinding> = emptyList(),
+    val tasks: Int = 0,
+    val openTasks: Int = 0,
+    val members: List<Person> = emptyList(),
+)
+
 @Serializable
 data class Username(val username: String = "")
 
@@ -221,6 +244,15 @@ class CollaborationClient(private val cloud: PlanningClient) {
     }
 
     suspend fun myTasks(): MyTasks = decode(cloud.call("/v1/tasks/mine"))
+
+    /** The scheduling review: what looks wrong, and who is involved. Nothing is changed. */
+    suspend fun conflicts(workspaceId: String): ConflictReport = decode(cloud.call("/v1/workspaces/$workspaceId/conflicts"))
+
+    /** A note shared with the workspace, so everyone in it can read it. */
+    suspend fun createSharedNote(workspaceId: String, title: String, body: String): SharedNote {
+        val payload = "{\"title\":${json.encodeToString(String.serializer(), title)},\"body\":${json.encodeToString(String.serializer(), body)}}"
+        return field(cloud.call("/v1/workspaces/$workspaceId/notes", "POST", payload), "note")
+    }
 
     suspend fun shareNote(noteId: String, username: String, permission: String) {
         cloud.call("/v1/notes/$noteId/share", "POST",

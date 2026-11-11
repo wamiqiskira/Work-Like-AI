@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -34,15 +35,22 @@ internal fun CrewScreen(
     val scope = rememberCoroutineScope()
     var board by remember { mutableStateOf(TaskBoard()) }
     var detail by remember { mutableStateOf<WorkspaceDetail?>(null) }
+    var notes by remember { mutableStateOf<List<SharedNote>>(emptyList()) }
+    var conflicts by remember { mutableStateOf(ConflictReport()) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    var showNote by remember { mutableStateOf(false) }
+    var noteTitle by remember { mutableStateOf("") }
+    var noteBody by remember { mutableStateOf("") }
     var newTitle by remember { mutableStateOf("") }
     var newAssignee by remember { mutableStateOf<String?>(null) }
 
     suspend fun refresh() {
         board = collab.board(workspaceId)
         detail = collab.workspace(workspaceId)
+        notes = runCatching { collab.notes(workspaceId) }.getOrDefault(emptyList())
+        conflicts = runCatching { collab.conflicts(workspaceId) }.getOrDefault(ConflictReport())
     }
 
     LaunchedEffect(workspaceId) {
@@ -139,6 +147,63 @@ internal fun CrewScreen(
             }
         }
 
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Shared notes", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { showNote = true }) { Text("New") }
+            }
+        }
+        if (notes.isEmpty()) {
+            item {
+                QuietCard {
+                    Text("Nothing shared yet.", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "A shared note is visible to everyone in this workspace — and to nobody else.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        items(notes, key = { it.id }) { note ->
+            QuietCard {
+                Text(note.title.ifBlank { "Untitled note" }, style = MaterialTheme.typography.titleMedium)
+                if (note.body.isNotBlank()) {
+                    Text(note.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    if (note.permission == "edit") "Everyone here can edit it" else "Everyone here can read it",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (conflicts.findings.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Worth a look", style = MaterialTheme.typography.titleLarge)
+                    Text("Suggestions only — nothing has been changed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            itemsIndexed(conflicts.findings) { _, finding ->
+                QuietCard {
+                    Text(
+                        when (finding.kind) {
+                            "blocked_by_other" -> "Blocked by somebody else"
+                            "unassigned" -> "Nobody owns this"
+                            "conflicting_deadline" -> "Two deadlines at once"
+                            "excessive_workload" -> "Too much on one person"
+                            "unrealistic_schedule" -> "The order looks tight"
+                            else -> finding.kind
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(finding.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
         message?.let {
             item { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -182,6 +247,41 @@ internal fun CrewScreen(
                 }, enabled = newTitle.isNotBlank()) { Text("Add") }
             },
             dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showNote) {
+        AlertDialog(
+            onDismissRequest = { showNote = false },
+            title = { Text("Shared note") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = noteTitle,
+                        onValueChange = { noteTitle = it },
+                        singleLine = true,
+                        label = { Text("Title") },
+                    )
+                    OutlinedTextField(
+                        value = noteBody,
+                        onValueChange = { noteBody = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp),
+                        label = { Text("What people need to know") },
+                    )
+                    Text(
+                        "Everyone in this workspace can read it. Your private notes stay private.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNote = false
+                    perform { collab.createSharedNote(workspaceId, noteTitle.trim(), noteBody.trim()); noteTitle = ""; noteBody = "" }
+                }, enabled = noteTitle.isNotBlank() || noteBody.isNotBlank()) { Text("Share") }
+            },
+            dismissButton = { TextButton(onClick = { showNote = false }) { Text("Cancel") } },
         )
     }
 }
