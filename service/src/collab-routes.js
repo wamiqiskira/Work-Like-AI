@@ -127,7 +127,11 @@ export async function handleCollaboration({ req, res, path, method, user, collab
   const invitationMatch = path.match(/^\/v1\/invitations\/([a-zA-Z0-9-]{8,40})\/(accept|decline)$/);
   if (method === 'POST' && invitationMatch) {
     const accepted = invitationMatch[2] === 'accept';
+    const invitation = collab.db.prepare('SELECT workspace_id AS workspaceId FROM workspace_invitations WHERE id=?').get(invitationMatch[1]);
     collab.respondToInvitation(me, invitationMatch[1], accepted);
+    if (accepted && invitation) {
+      publish([...collab.activeMembers(invitation.workspaceId), me], 'workspace.member_joined', { workspaceId: invitation.workspaceId });
+    }
     return send(200, { accepted });
   }
   if (method === 'GET' && path === '/v1/invitations') {
@@ -150,7 +154,14 @@ export async function handleCollaboration({ req, res, path, method, user, collab
     const noteId = noteMatch[1];
     const rest = noteMatch[2] ?? '';
     if (method === 'GET' && !rest) return send(200, { note: collab.note(noteId, me) });
-    if (method === 'PUT' && !rest) return send(200, { note: collab.updateNote(me, noteId, body) });
+    if (method === 'PUT' && !rest) {
+      const note = collab.updateNote(me, noteId, body);
+      const recipients = new Set([me]);
+      for (const collaborator in note.collaborators) recipients.add(collaborator.id);
+      if (note.owner?.id) recipients.add(note.owner.id);
+      publish([...recipients], 'note.updated', { noteId });
+      return send(200, { note });
+    }
     if (method === 'POST' && rest === '/share') {
       rate(`share:${me}`, 60);
       const note = collab.shareNote(me, noteId, body.username, body.permission ?? 'read');
@@ -178,7 +189,8 @@ export async function handleCollaboration({ req, res, path, method, user, collab
       const people = new Set([me]);
       if (task.assignedTo) people.add(task.assignedTo);
       if (task.createdBy) people.add(task.createdBy);
-      publish([...people], `task.${body.action ?? 'updated'}`, { taskId, title: task.title });
+      // The event names are the ones the client listens for.
+      for (const kind of result.kinds ?? []) publish([...people], kind, { taskId, title: task.title });
       return send(200, { task });
     }
     if (method === 'POST' && rest === '/dependencies') {

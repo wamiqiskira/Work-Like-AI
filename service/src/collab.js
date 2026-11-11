@@ -604,6 +604,7 @@ export class Collaboration {
     const isAssignee = task.assigned_to === userId;
     const action = change.action;
     const events = [];
+    const kinds = [];
     this.transaction(() => {
       const set = (fields, values) => {
         this.db.prepare(`UPDATE collab_tasks SET ${fields}, updated_at=? WHERE id=?`).run(...values, this.now(), taskId);
@@ -613,6 +614,7 @@ export class Collaboration {
           .run(randomUUID(), taskId, userId, kind, JSON.stringify(detail), this.now());
         this.recordActivity(task.workspace_id, userId, kind, `task:${taskId}`, detail);
         events.push({ type: kind, taskId });
+        kinds.push(kind);
       };
       if (action === 'accept') {
         if (!isAssignee) throw new Problem(403, 'not_assignee', 'Only the assigned person can accept this task.');
@@ -663,7 +665,7 @@ export class Collaboration {
         throw new Problem(400, 'invalid_action', 'That action is not available.');
       }
     });
-    return { task: this.task(taskId, userId), events };
+    return { task: this.task(taskId, userId), events, kinds };
   }
 
   activeMembers(workspaceId) {

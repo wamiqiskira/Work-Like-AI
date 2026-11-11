@@ -285,7 +285,9 @@ private fun PersonRow(person: Person, busy: Boolean, trailing: @Composable (() -
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            trailing?.invoke() ?: if (onAdd != null) {
+            if (trailing != null) {
+                trailing()
+            } else if (onAdd != null) {
                 OutlinedButton(onClick = onAdd, enabled = !busy) { Text("Add") }
             }
         }

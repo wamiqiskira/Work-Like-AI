@@ -290,8 +290,55 @@ test('the activity trail records what happened without carrying note contents', 
   });
 });
 
-test('a blocked person cannot be searched, invited or assigned work', async () => {
-  await withService(async ({ store, call }) => {
+test('live events reach the people they are for, and nobody else', async () => {
+  await withService(async ({ store, root, call }) => {
+    const owner = signIn(store, 'sub-one', 'Alex');
+    const mate = signIn(store, 'sub-two', 'Robin');
+    const stranger = signIn(store, 'sub-three', 'Sam');
+    await call(owner.token, 'PATCH', '/v1/users/me', { username: 'alex' });
+    await call(mate.token, 'PATCH', '/v1/users/me', { username: 'robin' });
+    const workspace = await call(owner.token, 'POST', '/v1/workspaces', { name: 'Studio' });
+    const workspaceId = workspace.body.workspace.id;
+    const invitation = await call(owner.token, 'POST', `/v1/workspaces/${workspaceId}/invitations`, { username: 'robin' });
+    await call(mate.token, 'POST', `/v1/invitations/${invitation.body.invitationId}/accept`, {});
+
+    const open = async (token) => {
+      const controller = new AbortController();
+      const response = await fetch(root + '/v1/events', { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      const read = async (want, millis) => {
+        const deadline = Date.now() + millis;
+        while (Date.now() < deadline) {
+          const chunk = await Promise.race([
+            reader.read(),
+            new Promise(resolve => setTimeout(() => resolve(null), 200)),
+          ]);
+          if (chunk?.value) buffer += decoder.decode(chunk.value, { stream: true });
+          if (buffer.includes(want)) return true;
+        }
+        return false;
+      };
+      return { read, close: () => controller.abort() };
+    };
+
+    const listening = await open(mate.token);
+    const other = await open(stranger.token);
+    try {
+      assert.equal(await listening.read('event: ready', 3000), true);
+      assert.equal(await other.read('event: ready', 3000), true);
+      await call(owner.token, 'POST', `/v1/workspaces/${workspaceId}/tasks`, { title: 'Write the copy', assignedTo: 'robin' });
+      assert.equal(await listening.read('task.proposed', 4000), true);
+      assert.equal(await other.read('task.proposed', 1200), false);
+    } finally {
+      listening.close();
+      other.close();
+    }
+  });
+});
+
+test('a blocked person cannot be searched, invited or assigned work', async () => {  await withService(async ({ store, call }) => {
     const owner = signIn(store, 'sub-one', 'Alex');
     const other = signIn(store, 'sub-two', 'Robin');
     await call(owner.token, 'PATCH', '/v1/users/me', { username: 'alex' });
