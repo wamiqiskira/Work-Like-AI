@@ -24,23 +24,23 @@ The build order the collaboration addendum asks for, and where each phase stands
 | Subagents tab (the people you work with, drawn as clay characters) | **Done** — `work/SubagentsScreen.kt`, `ui/theme/Clay.kt` |
 | Workspace board with colourful identifiers per person | **Done** — `work/CrewScreen.kt` |
 | "Current tasks" on the front page | **Done** — `work/WorkspaceComponents.kt` (`SharedTaskRow`), fed by `GET /v1/tasks/mine` |
+| Shared notes in the app | **Done** — the board lists the notes a workspace shares and can write a new one |
+| Conflict analysis shown to a person | **Done** — "Worth a look" in the board; suggestions only, nothing is changed |
 | Typed client for the engine | **Done** — `work/CollaborationClient.kt` |
-| Conflict analysis shown to a person | Backend done (`GET /v1/workspaces/{id}/conflicts`); the screen is still to come |
-| Shared notes in the app | Backend done; the app screen is still to come |
-| Live updates reaching the app | The service publishes events; the app still polls |
+| Live updates reaching the app | The service publishes events after the commit and a test proves they reach the right person; the app still polls |
+| Proposal review screen | The service proposes and waits for approval; the app does not show a proposal yet |
 
 ## Still to do
 
 1. **Deploy the service.** Every collaboration feature needs the service on a public HTTPS address
    and a Google sign-in, so none of it works on the phone until then.
-2. **Conflict panel.** Show the findings of the scheduling analysis as suggestions a person can act
-   on, never as changes made for them.
-3. **Shared notes in the app.** Read, write and share the notes the workspace can see.
-4. **Live updates in the app.** Subscribe to `/v1/events` and refresh the open list when something
+2. **Proposal review screen.** Show a shared plan with its questions before it is approved.
+3. **Live updates in the app.** Subscribe to `/v1/events` and refresh the open list when something
    changes.
-5. **Proposal review screen.** Show a shared plan with its questions before it is approved.
-6. **Tests on the device.** The emulator flow covers the personal workspace; it should walk the
+4. **Tests on the device.** The emulator flow covers the personal workspace; it should walk the
    Subagents tab once the service is deployed.
+5. **A workspace per crew.** Today a workspace is created by hand; the addendum's "friend group"
+   is a workspace with its members, so inviting somebody should be able to create it in one go.
 
 ## Deliberately not in this version
 
