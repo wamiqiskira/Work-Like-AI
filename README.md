@@ -14,6 +14,14 @@ An Android notes and task app that turns a project goal into smaller, editable t
 
 The first Work Like AI workspace is implemented: nested projects/tasks, working notes, progress, local SQLite persistence, backup/import, Google sign-in, AI draft preview/expansion, account credits and subscription UI. It uses bundled Sora and Manrope fonts, a calm light/dark theme, procedural motion and a reduced-motion option. Existing keepIT device notes remain available.
 
+The collaboration engine is implemented in `service/`: usernames, subagents (the people you work
+with), workspaces, shared notes, cross-user task assignments with acceptance, dependencies,
+conflict analysis, an activity trail, a real-time event stream and a shared AI planner that
+proposes work for people to approve. On the phone the **Subagents** tab holds the crew, drawn as
+clay characters, and the front page shows the work your crew has shared with you. The keepIT
+integration assessment is in [KEEPIT_ASSESSMENT.md](KEEPIT_ASSESSMENT.md) and the phase plan in
+[collaboration_tasks.md](collaboration_tasks.md).
+
 The separate `service/` implements Google token verification, sessions, transactional monthly credits, DeepSeek planning, Google Play purchase verification and subscription notifications. Its container can run on a persistent AWS VM or another container-capable host. Google identity does not require hosting the service or database on Google.
 
 Manual project editing works immediately. Live Google, DeepSeek and Play features require your OAuth/provider/store configuration and a deployed service. See [SETUP.md](SETUP.md) for setup and remaining release requirements.

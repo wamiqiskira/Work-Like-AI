@@ -75,7 +75,41 @@ The service limits each generation's input and output, validates the hierarchy a
 
 The current experience takes optional deadline/time/context with the goal and returns assumptions with the draft. A separate multi-round clarification conversation is not implemented yet.
 
-## Paid plans and Google Play
+## Collaboration engine
+
+The collaboration engine lives in the same service and the same database as identity and credits,
+so nothing extra has to be deployed. It adds:
+
+- **Usernames** — every person gets an immutable internal id and a public username (3–24 characters,
+  letters first, case-insensitively unique). `GET /v1/users/{username}` looks one up, and
+  `GET /v1/users/search?q=` finds people. Reserved names (`admin`, `support`, `worklikeai`, …) are
+  refused, and a username can be changed once a month; the old name is held for a month so a mention
+  cannot silently point at somebody else.
+- **Subagents** — the people you work with: `GET /v1/subagents`, `POST /v1/subagents/requests`,
+  `POST /v1/subagents/requests/{id}/accept|decline`, `DELETE /v1/subagents/{id}`,
+  `POST /v1/subagents/{id}/block`. Friendship never grants access to anything by itself.
+- **Workspaces** — `GET|POST /v1/workspaces`, `POST /v1/workspaces/{id}/invitations`,
+  `POST /v1/invitations/{id}/accept|decline`. Roles are owner, admin, member and viewer; membership
+  is checked on every read and write.
+- **Shared notes** — `GET|POST /v1/notes`, `PUT /v1/notes/{id}`, `POST /v1/notes/{id}/share`.
+  Private notes stay private inside a workspace; sharing is explicit and can be revoked.
+- **Tasks and assignments** — `GET|POST /v1/workspaces/{id}/tasks`, `PATCH /v1/tasks/{id}` with
+  `accept`, `reject`, `start`, `complete`, `cancel`, `reassign` or `update`. An assignment stays
+  `pending` until the person it names accepts it.
+- **Dependencies** — `POST /v1/tasks/{id}/dependencies`, `DELETE /v1/tasks/{id}/dependencies/{id}`.
+  Dependencies may cross people inside one workspace; a cycle is refused, blocked tasks name the
+  person they wait for, and the people waiting are told when the blocker is finished.
+- **Shared planning** — `POST /v1/planning/shared` resolves `@mentions` to internal ids on the
+  service, gives the model aliases instead of people, and returns a proposal. Nothing is created
+  until `POST /v1/proposals/{id}/approve`, and even then the assignments wait for acceptance.
+- **Conflict analysis** — `GET /v1/workspaces/{id}/conflicts` reports conflicting deadlines, missing
+  owners, blocked tasks and overloaded people. Findings are suggestions; the service changes
+  nothing by itself.
+- **Activity and notifications** — `GET /v1/activity`, `GET /v1/notifications`, and
+  `GET /v1/events`, a Server-Sent Events stream that publishes after the transaction commits.
+
+The engine keeps no dependency on any LLM provider: the planner is one client of it, and it works
+without one.
 
 The configured tier totals are Free **10**, Starter **35** and Pro **300** AI planning credits per month. Manual notes and tasks do not spend credits. Paid prices are the planned US launch prices of **US$1/month** and **US$5/month**; the actual localized price is obtained from Google Play.
 

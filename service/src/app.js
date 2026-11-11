@@ -5,6 +5,10 @@ import { OAuth2Client, GoogleAuth } from 'google-auth-library';
 import { PLANS, Problem, hash } from './store.js';
 import { validateInput, deepSeekPlanner } from './planner.js';
 import { audioType, deepgramTranscriber } from './transcriber.js';
+import { Collaboration } from './collab.js';
+import { Hub } from './hub.js';
+import { handleCollaboration } from './collab-routes.js';
+import { sharedPlanner } from './shared-planner.js';
 
 function reply(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -71,9 +75,12 @@ export function playVerifier(config) {
   };
 }
 
-export function createApp({ store, config, planner, transcribe, verifyGoogle = googleVerifier(config.googleClientId), verifyPlay = playVerifier(config) }) {
+export function createApp({ store, config, planner, transcribe, sharedPlan, verifyGoogle = googleVerifier(config.googleClientId), verifyPlay = playVerifier(config) }) {
   const rates = new Map();
   const google = new OAuth2Client();
+  // The collaboration engine keeps its own tables and its own real-time hub in the same store.
+  const collab = new Collaboration(store);
+  const hub = new Hub();
   // Keys saved in the app override deployment environment values. Settings are service-wide; this
   // is a single-workspace service, and only signed-in people can reach them.
   const deepgramKey = () => store.setting('deepgram_key') || config.deepgramKey || '';
@@ -167,6 +174,15 @@ export function createApp({ store, config, planner, transcribe, verifyGoogle = g
       }
       const token = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
       const user = store.user(token); userId = user.id;
+      // Collaboration routes answer first, so a shared request never falls through to a personal one.
+      if (/^\/v1\/(users|subagents|workspaces|invitations|notes|tasks|notifications|activity|proposals|events)(\/|$)/.test(path) || path === '/v1/planning/shared') {
+        const handled = await handleCollaboration({
+          req, res, path, method: req.method, user, collab, hub, rate,
+          readBody: () => json(req), query: url.searchParams,
+          sharedPlanner: sharedPlan ?? sharedPlanner({ apiKey: deepSeekKey(), model: deepSeekModel() }),
+        });
+        if (handled) return;
+      }
       if (req.method === 'GET' && path === '/v1/account') {
         await refreshSubscriptions(user.id);
         return reply(res, 200, { user, usage: store.usage(user.id), billingAccountId: hash(user.id) });

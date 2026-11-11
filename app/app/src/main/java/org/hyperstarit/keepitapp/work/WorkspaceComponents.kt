@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.hyperstarit.keepitapp.data.ChecklistItemDto
 import org.hyperstarit.keepitapp.data.NoteDto
+import org.hyperstarit.keepitapp.ui.theme.ClayCharacter
+import org.hyperstarit.keepitapp.ui.theme.ClayDot
 
 @Composable
 internal fun Eyebrow(text: String, modifier: Modifier = Modifier) {
@@ -72,6 +74,8 @@ internal fun ProjectCard(project: WorkProject, onClick: () -> Unit) {
 @Composable
 internal fun ProjectHome(
     projects: List<WorkProject>, nextSteps: List<Pair<NoteDto, ChecklistItemDto>>, userName: String?,
+    sharedTasks: List<SharedTask> = emptyList(),
+    onOpenWorkspace: (String) -> Unit = {},
     query: String, onQuery: (String) -> Unit, onNewNote: () -> Unit, onNew: () -> Unit,
     onOpen: (WorkProject) -> Unit, onOpenNote: (String) -> Unit,
     onCompleteNext: (NoteDto, ChecklistItemDto) -> Unit, modifier: Modifier = Modifier,
@@ -115,6 +119,17 @@ internal fun ProjectHome(
                 }
             }
         }
+        if (sharedTasks.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Current tasks", style = MaterialTheme.typography.titleLarge)
+                    Text("Work your crew has shared with you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(sharedTasks, key = { it.id }) { task ->
+                SharedTaskRow(task) { onOpenWorkspace(task.workspaceId) }
+            }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("Your projects", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -137,8 +152,42 @@ internal fun ProjectHome(
     }
 }
 
-/** One note's next unfinished checklist item: complete it here without opening the note. */
+/**
+ * One piece of shared work on the front page: whose it is, in their colour, and whether it is
+ * waiting on somebody else.
+ */
 @Composable
+internal fun SharedTaskRow(task: SharedTask, onOpen: () -> Unit) {
+    val assignee = task.assignee
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f)),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (assignee != null) {
+                ClayCharacter(assignee.character, assignee.color, Modifier.size(40.dp))
+            } else {
+                ClayDot(9, diameter = 40.dp)
+            }
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(task.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val note = when {
+                    task.isBlocked && task.blockedBy.isNotEmpty() -> "Waiting for ${task.blockedBy.first().title}"
+                    task.assignmentStatus == "pending" -> "Waiting for you to accept"
+                    task.assignmentStatus == "accepted" -> "Accepted"
+                    task.assignmentStatus == "in_progress" -> "In progress"
+                    else -> assignee?.displayName ?: "Nobody owns this yet"
+                }
+                Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (assignee != null) ClayDot(assignee.color, diameter = 12.dp)
+        }
+    }
+}
+
+/** One note's next unfinished checklist item: complete it here without opening the note. */@Composable
 private fun NextStepCard(note: NoteDto, step: ChecklistItemDto, onOpen: () -> Unit, onComplete: () -> Unit) {
     Surface(
         modifier = Modifier.width(265.dp).heightIn(min = 96.dp).clickable(onClick = onOpen),

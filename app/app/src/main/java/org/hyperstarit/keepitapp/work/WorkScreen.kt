@@ -88,6 +88,9 @@ fun WorkScreen(
     var adoptGuest by remember { mutableStateOf(false) }
     var showLicences by remember { mutableStateOf(false) }
     var showKeys by remember { mutableStateOf(false) }
+    var crewWorkspaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var sharedTasks by remember { mutableStateOf<List<SharedTask>>(emptyList()) }
+    val collab = remember { CollaborationClient(cloud) }
     var renameProject by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -131,8 +134,20 @@ fun WorkScreen(
     LaunchedEffect(billingMessage) {
         billingMessage?.let { snackbar.showSnackbar(it); container.subscriptions.clearMessage() }
     }
-    BackHandler(enabled = selectedId != null || page != "projects") {
-        if (selectedId != null) selectedId = null else page = "projects"
+    // Work shared with this person: what they have been given and have not yet accepted.
+    LaunchedEffect(session?.user?.id) {
+        if (session == null) { sharedTasks = emptyList(); return@LaunchedEffect }
+        try {
+            sharedTasks = collab.myTasks().tasks.filter { it.assignmentStatus != "completed" && it.assignmentStatus != "cancelled" }
+        } catch (error: CancellationException) { throw error }
+        catch (_: Exception) { sharedTasks = emptyList() }
+    }
+    BackHandler(enabled = selectedId != null || crewWorkspaceId != null || page != "projects") {
+        when {
+            selectedId != null -> selectedId = null
+            crewWorkspaceId != null -> crewWorkspaceId = null
+            else -> page = "projects"
+        }
     }
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -159,7 +174,13 @@ fun WorkScreen(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (project != null || page == "plans") IconButton(onClick = { if (project != null) selectedId = null else page = "account" }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                    if (project != null || page == "plans" || crewWorkspaceId != null) IconButton(onClick = {
+                        when {
+                            project != null -> selectedId = null
+                            crewWorkspaceId != null -> crewWorkspaceId = null
+                            else -> page = "account"
+                        }
+                    }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                     else Surface(shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                         Icon(Icons.Outlined.AccountTree, null, Modifier.padding(10.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     }
@@ -170,13 +191,23 @@ fun WorkScreen(
             },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    NavigationBarItem(selected = page == "projects", onClick = { page = "projects"; selectedId = null }, icon = { Icon(Icons.Outlined.AccountTree, null) }, label = { Text("Projects") })
+                    NavigationBarItem(selected = page == "projects", onClick = { page = "projects"; selectedId = null; crewWorkspaceId = null }, icon = { Icon(Icons.Outlined.AccountTree, null) }, label = { Text("Projects") })
+                    NavigationBarItem(selected = page == "subagents", onClick = { page = "subagents"; selectedId = null; crewWorkspaceId = null }, icon = { Icon(Icons.Outlined.Group, null) }, label = { Text("Subagents") })
                     NavigationBarItem(selected = false, onClick = onOpenNotes, icon = { Icon(Icons.Outlined.Description, null) }, label = { Text("Device notes") })
-                    NavigationBarItem(selected = page in listOf("account", "plans"), onClick = { page = "account"; selectedId = null }, icon = { Icon(Icons.Outlined.PersonOutline, null) }, label = { Text("You") })
+                    NavigationBarItem(selected = page in listOf("account", "plans"), onClick = { page = "account"; selectedId = null; crewWorkspaceId = null }, icon = { Icon(Icons.Outlined.PersonOutline, null) }, label = { Text("You") })
                 }
             },
         ) { padding ->
-            Crossfade(targetState = if (project != null && page == "projects") "detail" else page, modifier = Modifier.padding(padding), animationSpec = tween(if (reducedMotion) 0 else 180), label = "workspace page") { target ->
+            Crossfade(
+                targetState = when {
+                    project != null && page == "projects" -> "detail"
+                    crewWorkspaceId != null -> "crew"
+                    else -> page
+                },
+                modifier = Modifier.padding(padding),
+                animationSpec = tween(if (reducedMotion) 0 else 180),
+                label = "workspace page",
+            ) { target ->
                 when (target) {
                     "detail" -> project?.let { current -> ProjectDetail(current, collapsed,
                         onCollapse = { collapsed = if (it in collapsed) collapsed - it else collapsed + it },
@@ -196,9 +227,20 @@ fun WorkScreen(
                     "plans" -> PlansPanel(account, config.billingEnabled, products, config.plans,
                         onChoose = { product -> context.activity()?.let { container.subscriptions.purchase(it, product) } },
                         onSignIn = { page = "account" }, onRestore = { container.subscriptions.restore() })
+                    "subagents" -> SubagentsScreen(
+                        collab,
+                        signedIn = session != null,
+                        onOpenAccount = { page = "account" },
+                        onOpenWorkspace = { id -> crewWorkspaceId = id },
+                    )
+                    "crew" -> crewWorkspaceId?.let { id ->
+                        CrewScreen(collab, id)
+                    }
                     else -> ProjectHome(
                         projects = projects,
                         nextSteps = nextSteps,
+                        sharedTasks = sharedTasks,
+                        onOpenWorkspace = { id -> crewWorkspaceId = id },
                         userName = session?.user?.name,
                         query = query,
                         onQuery = { query = it },

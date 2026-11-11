@@ -47,7 +47,7 @@ class CloudProblem(val code: String, message: String) : Exception(message)
 
 /** Separate identity/credit service. Sessions are private, excluded from Android backups. */
 class PlanningClient(context: Context) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val prefs = context.getSharedPreferences("worklikeai_session", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(100, TimeUnit.SECONDS).callTimeout(105, TimeUnit.SECONDS).build()
@@ -75,7 +75,7 @@ class PlanningClient(context: Context) {
         }
         baseUrl = normalized; prefs.edit().putString("baseUrl", normalized).apply()
     }
-    private suspend fun call(path: String, method: String = "GET", body: String? = null, token: String? = session.value?.token): String = withContext(Dispatchers.IO) {
+    internal suspend fun call(path: String, method: String = "GET", body: String? = null, token: String? = session.value?.token): String = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank()) throw CloudProblem("cloud_unconfigured", "Your cloud workspace is not connected yet. Manual projects are ready to use.")
         val builder = Request.Builder().url(baseUrl + path).header("Accept", "application/json")
         if (token != null) builder.header("Authorization", "Bearer $token")
